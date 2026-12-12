@@ -53,7 +53,14 @@ html.legal-html,html.legal-html body{min-height:100%;height:auto;overflow:auto}.
 .breadth-note{font-size:11px}
 .map-footer .provider{color:var(--muted);font-size:11px;white-space:nowrap}
 .map-footer .provider:hover{color:var(--accent);text-decoration:underline}
-.sample-progress{accent-color:var(--accent);width:100%;height:6px;border:0;display:block;margin:10px 0}
+.tracking-summary{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:6px 12px;color:var(--accent);background:#102c26;border-radius:6px;padding:12px;margin:6px 0 12px;font-size:14px}
+.tracking-summary span{color:var(--ink);font-size:13px}
+.pending-assets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr));gap:6px;margin:9px 0 14px}
+.pending-asset{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px 8px;padding:10px;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:6px;font-size:13px;overflow-wrap:anywhere}
+.pending-asset b{color:var(--accent)}
+.pending-asset small{flex:1 0 100%;font-size:11px;color:var(--muted)}
+.pending-asset:hover{border-color:var(--accent)}
+.insight-heading strong{font-size:13px}
 .phase{font-size:12px;font-weight:550;display:block;color:var(--muted);white-space:normal;overflow-wrap:anywhere}
 .leading{color:var(--accent)}.fading{color:var(--gold)}.lagging{color:#ffadb4}.recovering{color:var(--cyan)}
 #insightDialog{width:min(650px,calc(100% - 24px));font-variant-numeric:tabular-nums}
@@ -70,6 +77,9 @@ html.legal-html,html.legal-html body{min-height:100%;height:auto;overflow:auto}.
 .phase-row:not(:disabled):hover,.episode-link:hover{background:#242d2f}
 .episode-link{gap:2px 12px;width:100%;padding:10px 6px;border-bottom:1px solid var(--line);font-size:13px}
 .episode-link b{color:var(--ink);overflow-wrap:anywhere}
+.signal-rotations{grid-column:1/-1;margin:14px 0}
+.signal-rotations h3{font-size:14px}
+.signal-rotations .episode-link span:last-child{flex-basis:100%;text-align:right}
 #insightContent>h3,.history-block h3{margin:18px 0 8px}
 #insightMethod{margin-top:16px}
 .history-block{margin-bottom:12px}

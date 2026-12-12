@@ -102,6 +102,51 @@ class IndicatorsTests(unittest.TestCase):
             db.close()
         self.assertFalse(any(row['kind']=='high-24h' and row['n'] for row in self.update(40*DAY)['journal']))
 
+    def test_interim_examples_use_new_aligned_prices_and_never_settle_early(self):
+        first = self.update()
+        for days in (1, 7):
+            entry = event(first, horizon=days)
+            self.assertEqual(entry['nextDue'], ind.iso(START+days*DAY))
+            self.assertEqual(entry['examples'], [{'id':'test-1', 'since':ind.iso(START), 'change':None}])
+        self.assertIsNone(event(self.update(120))['examples'][0]['change'])
+        rows = market(START+300)
+        rows[1]['current_price'] = 95
+        interim = event(self.update(300, rows))
+        self.assertAlmostEqual(interim['examples'][0]['change'], -5)
+        self.assertIsNone(interim['median'])
+        self.assertEqual((interim['n'], interim['losses'], interim['pending']), (0, 0, 1))
+        rows = market(START+600)
+        rows[1]['last_updated'] = ind.iso(START+539)
+        self.assertEqual(event(self.update(600, rows))['examples'], [])
+        rows = market(START+DAY)
+        rows[1]['current_price'] = 105
+        outcome = self.update(DAY, rows)
+        self.assertEqual(event(outcome)['examples'], [])
+        self.assertIsNone(event(outcome)['nextDue'])
+        self.assertAlmostEqual(event(outcome)['median'], 5)
+        self.assertAlmostEqual(event(outcome, horizon=7)['examples'][0]['change'], 5)
+        self.assertEqual(event(outcome, horizon=7)['n'], 0)
+
+    def test_interim_examples_are_bounded_and_do_not_disclose_entry_prices(self):
+        data = self.update()
+        source = {'ok': True, 'fetched_at': data['asOf']}
+        self.assertTrue(any(len(r['examples']) == 3 for r in data['journal']))
+        for row in data['journal']:
+            self.assertLessEqual(len(row['examples']), min(3, row['pending']))
+        for patch_row in ({'nextDue': data['observed']}, {'nextDue': None}, {'nextDue': ind.iso(START+DAY+1)},
+                          {'examples': [None]}, {'examples': [*event(data)['examples']]*2}):
+            bad = copy.deepcopy(data)
+            event(bad).update(patch_row)
+            self.assertFalse(v.valid_indicators(bad, source))
+        for patch_item in ({'price': 100}, {'id': 'bitcoin'}, {'id': '../bad'}, {'change': 0},
+                           {'since': ind.iso(START-60)}, {'change': True}):
+            bad = copy.deepcopy(data)
+            event(bad)['examples'][0].update(patch_item)
+            self.assertFalse(v.valid_indicators(bad, source))
+        for row in data['journal']:
+            del row['examples'], row['nextDue']
+        self.assertTrue(v.valid_indicators(data, source))
+
     def test_missing_exit_does_not_count_as_loss_or_win(self):
         self.update()
         rows = market(START+DAY)

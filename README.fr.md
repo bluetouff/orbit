@@ -16,10 +16,10 @@ Favoris et carte de marché crypto, par l0g Lab. Logiciel sous [licence MIT](LIC
 - Performance en USD ou face au BTC sur la carte et la liste. Les compteurs excluent le BTC et exigent des cotations synchronisées.
 - Rotations sur deux périodes successives de six jours et 24 heures. Zone neutre de ±0,5 % et quatre configurations prix et activité sur 24 h.
 - Classement du ratio volume sur capitalisation sur 90 jours, volatilité quotidienne sur 7 et 30 jours et détection des sorties de faible volatilité.
-- Risque des favoris sur 30 ou 90 jours, avec bêta, corrélation au BTC, repli maximal et résistance les jours de baisse. Les paires de favoris sont sélectionnées dans le navigateur.
-- Bilan des nouveaux signaux à 24 heures et sept jours sur 30 jours glissants. Les résultats en attente et les mesures manquées sont séparés.
+- Les favoris montrent la variation, le recul depuis le plus haut et l’amplitude sur 24 h dès que les cours sont disponibles. Sur 30 ou 90 jours, le risque comprend bêta, corrélation au BTC, repli maximal et résistance les jours de baisse. Le navigateur sélectionne les paires de favoris.
+- Bilan des nouveaux signaux à 24 heures et sept jours sur 30 jours glissants. Chaque échéance distingue les variations provisoires, les résultats mesurés et les mesures manquées.
 
-Le collecteur constitue les séries au fil des observations, sans appel supplémentaire aux fournisseurs. Une journée manquante interrompt le calcul. La base SQLite privée reste hors de la racine publique. Seuls les indicateurs calculés et les bilans agrégés s’ajoutent au flux. La méthode figure dans le [guide](web/docs/index.html).
+Le collecteur constitue les séries au fil des observations, sans appel supplémentaire aux fournisseurs. Une journée manquante interrompt le calcul. La base SQLite privée reste hors de la racine publique. Le flux contient les indicateurs calculés, les bilans agrégés et jusqu’à trois exemples récents par catégorie et par échéance. Les prix de départ restent sur le serveur. La méthode figure dans le [guide](web/docs/index.html).
 
 Orbit ne passe aucun ordre et ne connecte aucun portefeuille.
 

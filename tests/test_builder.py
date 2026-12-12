@@ -31,6 +31,15 @@ class BuilderTests(unittest.TestCase):
         c["last_updated"] = "2026-01-01T00:00:00"
         self.assertIsNone(b.normalize_coin(c, {}, False))
 
+    def test_inconsistent_daily_ranges_do_not_fabricate_or_remove_prices(self):
+        for low, high in [(None, 2), (0, 2), (.9, .99), (1.1, 2), (1, True), (2, 1), ('bad', 2)]:
+            c = b.normalize_coin(dict(coin(), low_24h=low, high_24h=high), {}, False)
+            self.assertEqual(c['current_price'], 1)
+            self.assertNotIn('low_24h', c)
+            self.assertNotIn('high_24h', c)
+        c = b.normalize_coin(dict(coin(), low_24h=.99, high_24h=1), {}, False)
+        self.assertEqual((c['low_24h'], c['high_24h']), (.99, 1))
+
     def test_booleans_missing_and_nonfinite_numbers_are_rejected(self):
         for value in [True, False, None, "", float("nan"), float("inf")]:
             self.assertIsNone(b.finite_num(value))

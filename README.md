@@ -143,7 +143,9 @@ adds that context without changing the crypto collection or price timestamps.
   and uses a common synchronized universe before display filters. A rotation
   compares disjoint BTC-relative periods (first six days and final 24 hours)
   with a ±0.5% neutral band on either interval.
-- Daily statistics include 7/30-day volatility, volatility breakouts and a
+- Current watchlist risk shows 24H USD moves, distance from the high and
+  the high-low range relative to the low when the quote fits that range.
+  Daily statistics include 7/30-day volatility, volatility breakouts and a
   90-day turnover percentile. Risk uses 30/90-day BTC beta and correlation,
   maximum drawdown, downside resilience and 30-day pair correlations. The
   browser selects watchlist pairs from a shared triangular matrix of up to
@@ -162,7 +164,9 @@ adds that context without changing the crypto collection or price timestamps.
 - A private rolling SQLite store tracks new episodes on the full reference,
   excluding BTC as an evaluated asset. Aggregate results compare 24H and 7D
   outcomes with BTC and same-period peers. Pending and missed outcomes remain
-  separate. No visitor identifier or watchlist enters this store. Local storage
+  separate. Each group can show the next deadline and up to three recent
+  assets with provisional USD changes. The entry prices stay on the server.
+  No visitor identifier or watchlist enters this store. Local storage
   remains limited to favorites, display settings and language.
 - Asset buttons support keyboard focus, arrow navigation, Enter and native
   dialog dismissal. The UI respects zoom and does not run continuous animation.

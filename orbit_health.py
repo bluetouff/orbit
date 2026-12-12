@@ -79,7 +79,10 @@ def assess(snapshot, now=None, budget=None, failure=None):
     for key in ('coingecko_global', 'fred', 'lunarcrush'):
         context = (snapshot.get('status') or {}).get(key) or {}
         if context.get('enabled') is not False and context.get('ok') is False:
-            issues.append(key + '-unavailable')
+            if key == 'lunarcrush' and context.get('http_status') == 402:
+                issues.append('lunarcrush-subscription')
+            else:
+                issues.append(key + '-unavailable')
             if state == 'ok':
                 state = 'warning'
     if budget and budget['state'] != 'ok':

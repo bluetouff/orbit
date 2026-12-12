@@ -43,6 +43,10 @@
       const o={id,symbol,name,has_logo:c.has_logo!==false,asset_type:'crypto'};
       for (const k of ['current_price','market_cap','total_volume','ath','circulating_supply']) o[k]=num(c[k],0);
       if (o.current_price===null||['market_cap','total_volume'].some(k=>o[k]===null)) continue;
+      const low=num(c.low_24h,0),high=num(c.high_24h,0);
+      if(low>0&&low<=o.current_price&&o.current_price<=high){
+        o.low_24h=low;o.high_24h=high;
+      }
       o.price_source='coingecko';
       o.market_cap_rank=num(c.market_cap_rank,1,1000000);
       for (const k of Object.values(TF)) o[k]=num(c[k],-100,100000);
@@ -60,6 +64,7 @@
       if (!s || typeof s!=='object') continue;
       status[key]={ok:s.ok===true,enabled:s.enabled!==false,reused:s.reused===true,
         fetched_at:time(s.fetched_at)!==null?s.fetched_at:null,
+        attempted_at:time(s.attempted_at)!==null?s.attempted_at:null,
         last_success_at:time(s.last_success_at)!==null?s.last_success_at:null,
         retry_at:time(s.retry_at)!==null?s.retry_at:null,
         policy:s.policy==='demo-250-v1'?s.policy:null,
@@ -117,7 +122,18 @@
       const median=read(r.median,-100,100000),market=read(r.market,-100,100000),worst=read(r.worst,-100,100000);
       if(n&&([median,market,worst].includes(null)||worst>median))continue;
       seen.add(kind+horizon);
-      journal.push({kind,horizon,n,pending,missed,wins,losses,median:n?median:null,market:n?market:null,worst:n?worst:null});
+      const deadline=time(r.nextDue),period=horizon*86400000;
+      const nextDue=pending&&deadline>observed&&deadline-observed<=period&&deadline-since>=period?r.nextDue:null;
+      const examples=[];
+      if(nextDue&&Array.isArray(r.examples))for(const item of r.examples.slice(0,Math.min(pending,3))){
+        const start=time(item?.since),id=item?.id;
+        if(typeof id!=='string'||!ID.test(id)||id==='bitcoin'||examples.some(e=>e.id===id)
+          ||start===null||start<since||start>observed||deadline-start>period)continue;
+        const change=observed-start>120000?read(item.change,-100,100000):null;
+        examples.push({id,since:item.since,change});
+      }
+      journal.push({kind,horizon,n,pending,missed,wins,losses,nextDue,examples,
+        median:n?median:null,market:n?market:null,worst:n?worst:null});
     }
     return {metrics,index,pairs,journal,sample:data.sample,observed:data.observed,since:data.since};
   }
@@ -159,6 +175,13 @@
     const source=sourceState(snapshot,assetSource(c),now),observed=observation(c,now,demo?600000:180000);
     const stamp=time(c.last_updated),age=stamp===null?null:now-stamp;
     return {source,observed,kind:observed,age,usable:source.usable&&(observed==='current'||!demo&&observed==='unknown')};
+  }
+  function dailyRange(snapshot,c,now=Date.now()){
+    const {low_24h:low,high_24h:high,current_price:price}=c;
+    if(!quoteState(snapshot,c,now).usable||![low,high,price].every(Number.isFinite)
+        ||low<=0||price<low||price>high)return null;
+    const range=100*((high-low)/low);
+    return Number.isFinite(range)?{range,fromHigh:100*((price-high)/high)}:null;
   }
   function relativeBitcoin(c,btc,key,current,now,maximum=180000,requireDate=false) {
     const result={value:null,reason:null,dated:false};
@@ -330,5 +353,5 @@
     const logo=hasLogo?Math.max(0,Math.min(iw*.53,ih-font-gap,ih*.58)):0;
     return {pad,font:hasLogo?font:Math.min(iw/6.5,ih*.45),logo,gap};
   }
-  return {TF,ID,MAX_FAV,MIN_PEERS,DEFAULTS,ROTATIONS,PATTERNS,HISTORY,breadth,activityPattern,pairCorrelation,REFERENCE_REVIEW,REFERENCE_SOURCES,referenceGroup,sortedCoins,text,num,time,isXstock,assetSource,quoteState,normalizeSnapshot,sourceState,stats,analyze,settings,importWatchlist,mergeWatchlist,squarify,tileContent};
+  return {TF,ID,MAX_FAV,MIN_PEERS,DEFAULTS,ROTATIONS,PATTERNS,HISTORY,breadth,activityPattern,pairCorrelation,dailyRange,REFERENCE_REVIEW,REFERENCE_SOURCES,referenceGroup,sortedCoins,text,num,time,isXstock,assetSource,quoteState,normalizeSnapshot,sourceState,stats,analyze,settings,importWatchlist,mergeWatchlist,squarify,tileContent};
 });

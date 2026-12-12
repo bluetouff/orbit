@@ -85,3 +85,44 @@ test('bad statistics cannot affect market data or create results before sufficie
     assert.equal(s.indicators,null);assert.equal(s.coins.length,24);
   }
 });
+test('24H range uses the low as denominator and current retreat uses the high',()=>{
+  const data=fixture();
+  const range=(low,high,at=now)=>{
+    Object.assign(data.coins[2],{current_price:90,low_24h:low,high_24h:high});
+    const s=C.normalizeSnapshot(data);
+    return C.dailyRange(s,s.coins[2],at);
+  };
+  assert.deepEqual(range(80,100),{range:25,fromHigh:-10});
+  assert.deepEqual(range(90,90),{range:0,fromHigh:0});
+  for(const [low,high] of [[0,100],[80,89],[91,100],[80,null],[true,100],[1e-305,1e305]]){
+    assert.equal(range(low,high),null);
+  }
+  assert.equal(range(80,100,now+420001),null);
+  data.coins[2].last_updated=null;
+  assert.equal(range(80,100),null);
+});
+test('pending signal times and interim returns never create measured outcomes',()=>{
+  const data=history(),ago=new Date(now-300000).toISOString();
+  const due=new Date(Date.parse(ago)+7*86400000).toISOString();
+  data.indicators.since=ago;
+  const r=data.indicators.journal[0],entry={id:'asset-2',since:ago,change:7};
+  Object.assign(r,{n:0,wins:0,losses:0,nextDue:due,examples:[entry]});
+  const row=()=>C.normalizeSnapshot(data).indicators.journal[0];
+  assert.deepEqual(row().examples,[entry]);
+  assert.equal(row().median,null);
+  assert.equal(row().nextDue,due);
+  for(const invalid of [{id:'bitcoin'},{id:'<svg>'},{id:5},{since:'invalid'},{since:new Date(now+10000).toISOString()}]){
+    r.examples=[{...entry,...invalid}];
+    assert.deepEqual(row().examples,[]);
+  }
+  for(const invalid of [{change:Infinity},{change:true},{change:'2'},{since:stamp}]){
+    r.examples=[{...entry,...invalid}];
+    assert.equal(row().examples[0].change,null);
+  }
+  r.examples=[entry];
+  for(const when of [stamp,'bad',new Date(now+8*86400000).toISOString()]){
+    r.nextDue=when;
+    assert.deepEqual(row().examples,[]);
+    assert.equal(row().nextDue,null);
+  }
+});

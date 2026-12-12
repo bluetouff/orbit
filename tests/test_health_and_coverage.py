@@ -75,6 +75,16 @@ class CoverageTests(unittest.TestCase):
 
 
 class HealthTests(unittest.TestCase):
+    def test_subscription_block_is_separate_from_crypto_outage_and_clears_on_recovery(self):
+        snapshot = {'coins': universe(), 'status': {
+            'coingecko_markets': {'policy': 'demo-250-v1', 'ok': True, 'fetched_at': '2026-01-01T00:00:00Z'},
+            'lunarcrush': {'enabled': True, 'ok': False, 'http_status': 402}}}
+        report = health.assess(snapshot, NOW)
+        self.assertEqual((report['state'], report['issues']), ('warning', ['lunarcrush-subscription']))
+        self.assertEqual(health.assess(snapshot, NOW+421)['state'], 'critical')
+        snapshot['status']['lunarcrush'] = {'enabled': True, 'ok': True}
+        self.assertEqual(health.assess(snapshot, NOW)['state'], 'ok')
+
     def test_projection_uses_actual_reservations_plus_future_schedule_not_fake_history(self):
         with tempfile.TemporaryDirectory() as tmp:
             ledger=Path(tmp)/'ledger'

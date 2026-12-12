@@ -98,6 +98,17 @@ function renderSelection(){
   $('welcomeCount').textContent=t('{n} of 50 selected',{n:state.selected.size});$('manageCount').textContent=t('{n} / 50 selected',{n:state.selected.size});
   $('finishWelcome').disabled=state.selected.size===0;
 }
+function hasSocial(c){
+  return [c.galaxy_score,c.sentiment,c.social_dominance].some(Number.isFinite);
+}
+function providerError(status,key){
+  const code=status?.http_status;
+  if(code===429)return t('Provider rate limit reached (HTTP 429)');
+  if(code===401)return t('Authentication refused (HTTP 401)');
+  if(code===402&&key==='lunarcrush')return t('Social feed paused by provider (HTTP 402)');
+  if(code===403)return t('Provider access refused (HTTP {code})',{code});
+  return code?t('Provider error (HTTP {code})',{code}):null;
+}
 function renderSources(){
   const source=C.sourceState(state.snapshot,'coingecko_markets');
   $('marketAge').textContent=source.usable?t('Received {age}',{age:age(source.age)}):t('Market data: {state} · {age}',{state:t(source.kind),age:age(source.age)});
@@ -114,17 +125,21 @@ function renderSources(){
     heading.append(el('b','',name),el('span','source-state '+s.kind,s.kind==='current'?'Collection current':s.kind));
     row.append(heading,el('span','source-time',s.stamp?t('Collected {age}',{age:age(s.age)}):'Collection time unavailable'));
     row.title=t('Collected {date}',{date:date(s.stamp)});
-    const status=state.snapshot?.status?.[key],http=status?.http_status;
+    const status=state.snapshot?.status?.[key],error=providerError(status,key);
     if(key==='coingecko_markets'&&status?.policy==='demo-250-v1')row.append(el('span','source-observation','Collection every 5 min · up to 250 cryptos'));
     if(!s.usable&&status?.error==='CoinGeckoBudgetExceeded')row.append(el('span','source-observation','Monthly collection budget reached'));
-    if(!s.usable&&http)row.append(el('span','source-observation',t(http===401||http===403?'Provider access refused (HTTP {code})':'Provider error (HTTP {code})',{code:http})));
+    if(!s.usable&&error)row.append(el('span','source-observation',error));
+    if(!s.usable&&status?.attempted_at)row.append(el('span','source-observation',t('Last attempt {date}',{date:date(status.attempted_at)})));
     const retry=status?.retry_at;
     if(!s.usable&&retry)row.append(el('span','source-observation',t('Provider pause · retry after {date}',{date:date(retry)})));
     if(key==='fred'){
       const m=state.snapshot?.macro;
       for(const [k,label] of [['us10y','10Y'],['usd','Broad USD']])if(m?.[k])row.append(el('span','source-observation',t(label)+' '+m[k].value+(k==='us10y'?'%':'')+' · '+t('observed')+' '+(m[k].date||t('unknown'))));
     }
-    if(key==='lunarcrush'&&s.usable){const n=coins().filter(c=>c.galaxy_score!==null).length;row.append(el('span','source-observation',t('{n} assets covered · context only',{n})));}
+    if(key==='lunarcrush'){
+      const n=coins().filter(hasSocial).length;
+      row.append(el('span','source-observation',s.usable?t('{n} assets covered · context only',{n}):'Price and volume signals use CoinGecko.'));
+    }
     box.append(row);
   }
 }
@@ -161,12 +176,13 @@ function renderSignals(){
   $('signalContext').textContent=t('{period} · {n} reference assets',{period:t(periods[state.settings.tf]),n:analysis.price.n})+' · USD';
   const container=$('signalList'),focused=container.contains(document.activeElement)?document.activeElement.dataset.signal:null;container.replaceChildren();
   if(!items.length){
-    let title='No active signals',body='No thresholds crossed in this selection.';
+    let title=state.settings.tf==='24h'?'No price or activity anomaly':'No price anomaly',body='No thresholds crossed in this selection.';
     if(!state.snapshot){title='Waiting for market data';body='Signals will appear after a valid snapshot arrives.';}
     else if(!analysis.current){title='Signals paused';body='Current market data is required.';}
     else if(!list.length){title='Your signals start here';body='Choose the assets you want to follow.';}
     else if(!list.some(c=>eventsFor(c)?.available)){title='Signals unavailable';body='The selected period needs valid returns and at least 20 reference assets.';}
     container.append(el('h3','empty-title',title),el('p','empty-description',body));
+    if(analysis.current)rotationContext(container,list);
   }
   for(const {c,event} of items){
     const row=button('', 'signal-item '+event.kind,()=>openAsset(c.id));
@@ -392,7 +408,17 @@ function renderAsset(){
   const performance=el('div','detail-grid');for(const tf of Object.keys(C.TF))performance.append(metric(tf.toUpperCase(),pct(currentReturn(c,tf))));market.append(performance);
   const social=C.sourceState(state.snapshot,'lunarcrush');
   market.append(el('h3','detail-subtitle','Social context'));
-  market.append(el('p','muted',social.usable&&c.galaxy_score!==null?t('Galaxy Score {score}/100{sentiment} · LunarCrush, {date}. Symbol-based match; indicative only.',{score:c.galaxy_score,sentiment:c.sentiment!==null?t(' · sentiment {value}%',{value:c.sentiment}):'',date:date(social.stamp)}):'LunarCrush data unavailable for this asset.'));
+  if(social.usable&&hasSocial(c)){
+    const scores=el('div','metric-line');
+    if(c.galaxy_score!==null)scores.append(metric('Galaxy Score',decimal(c.galaxy_score,1)+'/100'));
+    if(c.sentiment!==null)scores.append(metric('Sentiment',decimal(c.sentiment,2)+'%'));
+    if(c.social_dominance!==null)scores.append(metric('Social dominance',decimal(c.social_dominance,4)+'%'));
+    market.append(scores,el('p','muted',t('LunarCrush · {date} · Indicative symbol match',{date:date(social.stamp)})));
+  }else{
+    const error=providerError(state.snapshot?.status?.lunarcrush,'lunarcrush');
+    market.append(el('p','muted',social.usable?'No unambiguous LunarCrush match for this asset.':
+      'LunarCrush · '+(error||t(social.kind))+' · '+t('Price and volume signals use CoinGecko.')));
+  }
   const metrics=el('div','detail-grid');metrics.append(metric('Market cap',big(live?c.market_cap:null)),metric('24H volume',big(live?c.total_volume:null)),metric('All-time high',price(live?c.ath:null)),metric('Circulating supply',!live||c.circulating_supply==null?'Unavailable':new Intl.NumberFormat(locale(),{notation:'compact'}).format(c.circulating_supply)));market.append(metrics);
   const link=el('a','external-link','View on CoinGecko');link.id='assetExternalLink';link.href='https://www.coingecko.com/en/coins/'+encodeURIComponent(c.id);link.target='_blank';link.rel='noopener noreferrer';link.append(icon('external-link'));market.append(link);
   selectAssetTab(state.assetTab);$('assetDialog').scrollTop=scrollTop;

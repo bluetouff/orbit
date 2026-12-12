@@ -23,7 +23,7 @@ async function main(){
     page=await context.newPage();const errors=[],external=[];
     page.on('pageerror',error=>errors.push(error.message));
     page.on('request',request=>{if(new URL(request.url()).origin!==origin)external.push(request.url());});
-    let fail=false,stale=false;
+    let fail=false,stale=false,cold=false;
     await context.route('**/data.json',route=>{
       if(fail)return route.fulfill({status:503,body:'Unavailable'});
       const stamp=new Date(Date.now()-(stale?3600000:0)).toISOString();
@@ -35,7 +35,19 @@ async function main(){
         sample:stamp,observed:stamp,metrics:{bitcoin:sample,tether:sample},pairIds:['bitcoin','tether'],pairs:[.75],
         journal:[{kind:'recovering',horizon:1,n:5,median:8,worst:-10,market:3,wins:4,losses:1,missed:2,pending:4},
           {kind:'recovering',horizon:7,n:0,median:null,worst:null,market:null,wins:0,losses:0,missed:0,pending:11}]};
-      return route.fulfill({json:{snapshot:stamp,coins,indicators,status:{coingecko_markets:{ok:true,policy:'demo-250-v1',fetched_at:stamp}}}});
+      const lunarcrush=cold?{ok:false,http_status:402,attempted_at:stamp,retry_at:new Date(Date.parse(stamp)+21600000).toISOString()}:{ok:true,fetched_at:stamp};
+      Object.assign(coins[0],{sentiment:60,social_dominance:1.75});
+      if(cold){
+        const since=new Date(Date.parse(stamp)-900000).toISOString();
+        Object.assign(coins[0],{low_24h:.8,high_24h:1.25});
+        coins[1][C.TF['7d']]=-10;
+        Object.assign(indicators,{since,sample:since,pairIds:[],pairs:[],
+          metrics:{bitcoin:{days:0,activityDays:0},tether:{days:0,activityDays:0}},
+          journal:[1,7].map(horizon=>({kind:'recovering',horizon,n:0,median:null,worst:null,market:null,wins:0,losses:0,missed:0,pending:3,
+            nextDue:new Date(Date.parse(since)+horizon*86400000).toISOString(),
+            examples:[{id:'test-2',since,change:4.5},{id:'test-3',since,change:-2},{id:'test-4',since:stamp,change:null}]}))});
+      }
+      return route.fulfill({json:{snapshot:stamp,coins,indicators,status:{coingecko_markets:{ok:true,policy:'demo-250-v1',fetched_at:stamp},lunarcrush}}});
     });
     await page.goto(origin+'/web/');await page.waitForFunction(()=>state.snapshot);
     await page.locator('#buildWatchlist').click();await page.locator('#welcomeSearch').fill('Bitcoin');await page.getByRole('button',{name:'Ajouter Bitcoin',exact:true}).click();await page.locator('#finishWelcome').click();
@@ -124,11 +136,56 @@ async function main(){
         }
       }
     }
+    await page.locator('[data-list-asset="bitcoin"]').click();
+    await page.locator('#assetTab-market').click();
+    assert.match(await page.locator('#assetPane-market').innerText(),/60\.00%/);
+    await page.keyboard.press('Escape');
+    cold=true;
+    await page.reload();await page.waitForFunction(()=>state.snapshot);
+    assert.match(await page.locator('#sourceStatus').textContent(),/HTTP 402/);
+    await page.locator('[data-tf="24h"]').click();
+    assert.equal(await page.locator('.signal-rotations').count(),0);
+    await page.locator('#referenceSelect').selectOption('all');
+    assert.equal(await page.locator('#panelCount').textContent(),'0');
+    assert.match(await page.locator('.signal-rotations').textContent(),/Recovery/);
+    await page.locator('[data-list-asset="bitcoin"]').click();
+    await page.locator('#assetTab-market').click();
+    assert.match(await page.locator('#assetPane-market').innerText(),/HTTP 402/);
+    assert.doesNotMatch(await page.locator('#assetPane-market').innerText(),/60\.00%/);
+    await page.keyboard.press('Escape');
+    for(const lang of ['fr','en']){
+      await page.locator('[data-lang="'+lang+'"]').click();
+      for(const width of [320,1440]){
+        await page.setViewportSize({width,height:800});
+        const dialog=page.locator('#insightDialog');
+        await page.locator('[data-insight="risk"]').click();
+        assert.match(await dialog.innerText(),/-20[,.]0%/);
+        assert.doesNotMatch(await dialog.innerText(),/0\/30|N\/A/);
+        assert.equal(await dialog.locator('progress').count(),0);
+        assert.ok(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth));
+        await dialog.screenshot({path:path.join(screenshots,'cold-risk-'+lang+'-'+width+'.png')});
+        await page.keyboard.press('Escape');
+        await page.locator('[data-insight="journal"]').click();
+        const first=await dialog.locator('.tracking-summary').innerText();
+        assert.match(first,/UTC/);assert.match(await dialog.innerText(),/\+4[,.]50%/);
+        assert.doesNotMatch(await dialog.innerText(),/0 évalués|0 measured|N\/A/);
+        assert.equal(await dialog.locator('.pending-asset').count(),3);
+        await page.locator('#horizon-7').click();
+        assert.notEqual(await dialog.locator('.tracking-summary').innerText(),first);
+        assert.ok(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth));
+        await dialog.screenshot({path:path.join(screenshots,'cold-journal-'+lang+'-'+width+'.png')});
+        await page.locator('#horizon-1').click();
+        await page.locator('#pending-recovering-test-2').click();
+        assert.equal(await page.locator('#assetTitle').innerText(),'Test 2');
+        await page.keyboard.press('Escape');await page.keyboard.press('Escape');
+      }
+    }
     fail=true;await page.evaluate(()=>refresh());assert.match(await page.locator('#connectionStatus').textContent(),/interrupted/);
     fail=false;stale=true;
     // Reload clears the in-memory previous snapshot so stale source handling is tested directly.
     await page.reload();await page.waitForFunction(()=>state.snapshot);
     assert.equal(await page.evaluate(()=>C.quoteState(state.snapshot,coins()[0]).usable),false);
+    assert.equal(await page.locator('.signal-rotations').count(),0);
     assert.match(await page.locator('#assetRows').textContent(),/Unavailable/);
     await page.locator('[data-insight="journal"]').click();
     assert.match(await page.locator('#insightContent').innerText(),/tracking unavailable/);await page.keyboard.press('Escape');

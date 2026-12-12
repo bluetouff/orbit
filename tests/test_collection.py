@@ -116,8 +116,9 @@ class CollectionTests(unittest.TestCase):
         self.crypto['current_price'] = 2
         self.crypto['last_updated'] = b.utc_now()
 
-        def optional_failure():
+        def optional_failure(last_social):
             early = self.read()
+            self.assertEqual(last_social, previous['status']['lunarcrush'])
             self.assertEqual(early['coins'][0]['current_price'], 2)
             self.assertNotEqual(early['status']['coingecko_markets']['fetched_at'],
                                 previous['status']['coingecko_markets']['fetched_at'])

@@ -89,9 +89,24 @@ sudo chmod 644 /opt/orbit/collection.profile
 
 Unauthenticated CoinGecko availability is provider-dependent. Do not assume
 that the legacy one-minute settings fit a Demo budget.
-LunarCrush supplies separate social context (Galaxy Score); FRED supplies macro
+LunarCrush supplies separate social context (Galaxy Score, sentiment and social dominance). FRED supplies macro
 observations with publication dates. Neither source changes the market signal
 reference or substitutes for missing crypto returns.
+
+The collector calls the [LunarCrush coins list](https://lunarcrush.com/en/developers)
+with one Bearer header. Keep the token in the service environment. On failure,
+inspect `status.lunarcrush` in the public snapshot. The numeric `http_status`,
+`attempted_at`, `last_success_at` and `retry_at` distinguish an unsuccessful
+attempt from a successful collection. No response body or token is logged.
+For HTTP 402, the private health report flags `lunarcrush-subscription`.
+Check the API entitlement of the account that owns the key under
+[Account and subscription](https://lunarcrush.com/settings). Orbit checks
+again after at least six hours and automatically resumes the configured
+cadence on success. A 401 or 403 pauses social requests for at least an
+hour. Check the key and access policy. For 429 wait for the next eligible collection.
+All HTTP failures respect longer Retry-After deadlines. Do not retry manually
+during a provider pause. Recovery requires a successful collection and
+nonzero coverage in Data sources. Invalid or ambiguous symbols are excluded.
 
 ---
 

@@ -84,7 +84,7 @@ LOGO_HOSTS = {"assets.coingecko.com", "coin-images.coingecko.com"}
 COIN_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}$", re.I)
 SYMBOL_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,19}$", re.I)
 KEEP = ("id", "symbol", "name", "current_price", "market_cap", "total_volume",
-        "market_cap_rank", "ath", "circulating_supply",
+        "market_cap_rank", "ath", "circulating_supply", "low_24h", "high_24h",
         "price_change_percentage_1h_in_currency", "price_change_percentage_24h_in_currency",
         "price_change_percentage_7d_in_currency", "price_change_percentage_30d_in_currency")
 
@@ -256,7 +256,7 @@ def load_previous():
 def status_due(prev, key, ttl):
     st = ((prev.get("status") or {}).get(key) or {})
     # Access refusals need an operator/provider fix, not one retry per minute.
-    if st.get('ok') is False and st.get('http_status') in (401, 403):
+    if st.get('ok') is False and (key == 'lunarcrush' or st.get('http_status') in (401, 403)):
         if parse_ts(st.get('retry_at')) > time.time():
             return False
     fetched = parse_ts(st.get("attempted_at") or st.get("fetched_at"))
@@ -273,7 +273,7 @@ def mark_reused(status, ttl):
     return status
 
 
-def failed_status(previous, error, ttl, retained):
+def failed_status(previous, error, ttl, retained, *, social=False):
     """A failed attempt never replaces the last successful collection date."""
     successful = previous.get('last_success_at') or (previous.get('fetched_at') if previous.get('ok') else None)
     status = {'ok': False, 'attempted_at': utc_now(), 'fetched_at': successful,
@@ -283,24 +283,37 @@ def failed_status(previous, error, ttl, retained):
         status['retry_at'] = datetime.datetime.fromtimestamp(error.retry_at, datetime.timezone.utc).isoformat()
     elif isinstance(error, urllib.error.HTTPError):
         status['http_status'] = error.code
-        if error.code in (401, 403):
+        if error.code in (401, 403) or social:
             now = time.time()
             header = error.headers.get('Retry-After') if error.headers else None
-            delay = max(900, retry_delay(header, 1, now))
+            minimum = ttl if social else 900
+            if social and error.code == 402:
+                # Subscription access requires an account change. Check at
+                # most four times a day without disturbing market collection.
+                minimum = max(minimum, 6 * 3600)
+            elif social and error.code in (401, 403):
+                minimum = max(minimum, 3600)
+            delay = max(minimum, retry_delay(header, 1, now))
             deadline = min(253402300799, math.ceil(now) + delay)
             status['retry_at'] = datetime.datetime.fromtimestamp(deadline, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
         error.close()
     return status
 
 
-def previous_social(prev):
+def previous_social(prev, markets=None):
+    if not LUNAR_KEY or not ((prev.get('status') or {}).get('lunarcrush') or {}).get('ok'):
+        return {}
     out = {}
+    # A new asset can enter the universe with a former asset's ticker.
+    current = {(c['id'], c['symbol'].upper()) for c in markets or [] if isinstance(c, dict)
+               and isinstance(c.get('id'), str) and isinstance(c.get('symbol'), str)}
     counts = Counter((c.get("symbol") or "").upper() for c in prev.get("coins") or [])
     for c in prev.get("coins") or []:
         sym = (c.get("symbol") or "").upper()
-        if sym and counts[sym] == 1 and c.get("galaxy_score") is not None:
-            out[sym] = {"galaxy_score": c.get("galaxy_score"), "sentiment": c.get("sentiment"),
-                        "social_dominance": c.get("social_dominance")}
+        if markets is not None and (c.get('id'), sym) not in current:
+            continue
+        if sym and counts[sym] == 1 and (values := normalize_social(c)):
+            out[sym] = values
     return out
 
 
@@ -361,7 +374,7 @@ def finite_num(v, *, lo=None, hi=None):
         return None
     try:
         n = float(v)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     if not math.isfinite(n):
         return None
@@ -380,7 +393,7 @@ def bounded_text(v, max_len):
 def normalize_social(s):
     out = {}
     gs = finite_num(s.get("galaxy_score"), lo=0, hi=100)
-    sentiment = finite_num(s.get("sentiment"), lo=-100, hi=100)
+    sentiment = finite_num(s.get("sentiment"), lo=0, hi=100)
     dominance = finite_num(s.get("social_dominance"), lo=0, hi=100)
     if gs is not None:
         out["galaxy_score"] = round(gs, 2)
@@ -432,6 +445,9 @@ def normalize_coin(c, social_by_symbol, include_spark):
         n = finite_num(c.get(k), lo=0)
         if n is not None:
             o[k] = n
+    low, high = (finite_num(c.get(k), lo=0) for k in ('low_24h', 'high_24h'))
+    if low is not None and high is not None and 0 < low <= o['current_price'] <= high:
+        o.update(low_24h=low, high_24h=high)
     rank = finite_num(c.get("market_cap_rank"), lo=1)
     if rank is not None:
         o["market_cap_rank"] = int(rank)
@@ -469,18 +485,20 @@ def get_markets():
     return coins[:TOP]
 
 
-def get_social():
+def get_social(previous=None):
     if not LUNAR_KEY:
         return {}, {"enabled": False, "ok": False, "count": 0}
     try:
-        d = fetch(f"https://lunarcrush.com/api4/public/coins/list/v1",
-                  headers={"Authorization": f"Bearer {LUNAR_KEY}"})
-        if not isinstance(d, dict) or not isinstance(d.get('data'), list):
+        token = re.sub(r'^Bearer +', '', LUNAR_KEY, flags=re.I)
+        if not token or not token.isascii() or not token.isprintable() or ' ' in token:
+            raise ValueError('Invalid token format')
+        d = fetch("https://lunarcrush.com/api4/public/coins/list/v1",
+                  headers={"Authorization": f"Bearer {token}"})
+        if not isinstance(d, dict) or d.get('error') or not isinstance(d.get('data'), list):
             raise ValueError('Invalid social response')
-        rows = d['data']
-        if any(not isinstance(row, dict) or not isinstance(row.get('symbol'), str)
-               or not SYMBOL_RE.fullmatch(row['symbol']) for row in rows):
-            raise ValueError('Invalid social row')
+        # Unsupported tickers in the global list must not discard valid ones.
+        rows = [r for r in d['data'] if isinstance(r, dict) and isinstance(r.get('symbol'), str)
+                and r['symbol'].isascii() and SYMBOL_RE.fullmatch(r['symbol'])]
         out = {}
         counts = Counter(row['symbol'].upper() for row in rows)
         for row in rows:
@@ -489,10 +507,15 @@ def get_social():
                 values = normalize_social(row)
                 if values:
                     out[symbol] = values
+        if not out:
+            raise ValueError('No unambiguous social observations')
     except Exception as e:
-        sys.stderr.write(f"social skip: {type(e).__name__}\n")
-        return {}, {"enabled": True, "ok": False, "error": type(e).__name__, "count": 0, "fetched_at": utc_now()}
-    return out, {"enabled": True, "ok": True, "count": len(out), "match": "symbol", "fetched_at": utc_now()}
+        status = failed_status(previous or {}, e, SOCIAL_REFRESH_SEC, False, social=True)
+        sys.stderr.write(f"social skip: {type(e).__name__} http={status.get('http_status', '-')}\n")
+        return {}, dict(status, enabled=True, count=0)
+    stamp = utc_now()
+    return out, dict(enabled=True, ok=True, count=len(out), match='symbol', fetched_at=stamp,
+                     last_success_at=stamp, ttl=SOCIAL_REFRESH_SEC)
 
 
 def get_macro():
@@ -576,7 +599,7 @@ def publish_snapshot(snapshot):
 
 def publish_crypto_first(markets, status, previous):
     """Make complete crypto pages available before optional network work."""
-    social = previous_social(previous)
+    social = previous_social(previous, markets)
     symbols = Counter(c['symbol'].upper() for c in markets if isinstance(c, dict) and isinstance(c.get('symbol'), str))
     social = {symbol: value for symbol, value in social.items() if symbols[symbol] == 1}
     coins, seen = [], set()
@@ -662,11 +685,12 @@ def build():
     # Optional context can update independently from crypto market failures.
     markets = [c for c in markets if isinstance(c, dict) and not is_removed_asset(c)]
 
-    if status_due(previous, "lunarcrush", SOCIAL_REFRESH_SEC):
-        social, social_status = get_social()
+    last_social = prev_status.get('lunarcrush') or {}
+    if not LUNAR_KEY or last_social.get('enabled') is False or status_due(previous, "lunarcrush", SOCIAL_REFRESH_SEC):
+        social, social_status = get_social(last_social)
     else:
-        social = previous_social(previous)
-        social_status = mark_reused(prev_status.get("lunarcrush"), SOCIAL_REFRESH_SEC)
+        social = previous_social(previous, markets or retained_crypto)
+        social_status = mark_reused(last_social, SOCIAL_REFRESH_SEC)
 
     glob = None
     if (prev_status.get('coingecko_global') or {}).get('policy') != PROFILE or status_due(previous, "coingecko_global", GLOBAL_REFRESH_SEC):

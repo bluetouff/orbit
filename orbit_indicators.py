@@ -280,14 +280,31 @@ def settle(db, stamp, prices):
     db.execute('DELETE FROM events WHERE stamp<?', (stamp - 30 * DAY,))
 
 
-def journal(db):
+def journal(db, stamp, prices):
     groups = {}
-    for kind, horizon, closed, move, beat, market in db.execute(
-            'SELECT kind,horizon,closed,change,beat,market FROM events'):
+    cached_start = None
+    for kind, horizon, closed, move, beat, market, start, asset, due in db.execute(
+            '''SELECT kind,horizon,closed,change,beat,market,stamp,asset,due
+               FROM events ORDER BY stamp DESC'''):
         values = groups.setdefault((kind, horizon), {'pending': 0, 'missed': 0, 'wins': 0,
-                                                      'losses': 0, 'moves': [], 'peers': []})
+                                                      'losses': 0, 'moves': [], 'peers': [],
+                                                      'nextDue': None, 'examples': []})
         if closed is None:
             values['pending'] += 1
+            # Newest first, so the final pending row gives the earliest deadline.
+            values['nextDue'] = due
+            examples = values['examples']
+            if asset not in prices or len(examples) >= 3 or any(e['id'] == asset for e in examples):
+                continue
+            # Quotes can differ from BTC by 60 s at both ends. Wait for a
+            # strictly later observation before publishing an interim return.
+            interim = None
+            if stamp - start > 120:
+                if cached_start != start:
+                    initial = json.loads(db.execute('SELECT body FROM entries WHERE stamp=?', (start,)).fetchone()[0])
+                    cached_start = start
+                interim = change(initial[asset], prices[asset])
+            examples.append({'id': asset, 'since': iso(start), 'change': interim})
         elif move is None:
             values['missed'] += 1
         else:
@@ -298,6 +315,8 @@ def journal(db):
     result = []
     for (kind, horizon), group in sorted(groups.items()):
         moves, peers = group.pop('moves'), group.pop('peers')
+        if group['nextDue'] is not None:
+            group['nextDue'] = iso(group['nextDue'])
         result.append(dict(group, kind=kind, horizon=horizon, n=len(moves),
                            median=median(moves) if moves else None,
                            market=median(peers) if peers else None,
@@ -328,13 +347,13 @@ def update(directory, coins, fetched, demo):
             return None
         since = get(db, 'since', stamp)
         summary = daily_stats(db, stamp, since, aligned)
+        prices = {k: c['current_price'] for k, c in aligned.items()}
         if last != stamp:
-            prices = {k: c['current_price'] for k, c in aligned.items()}
             settle(db, stamp, prices)
             record_events(db, stamp, rows, prices, summary['metrics'])
             put(db, 'since', since)
             put(db, 'stamp', stamp)
-        summary.update(version=1, asOf=fetched, since=iso(since), observed=iso(stamp), journal=journal(db))
+        summary.update(version=1, asOf=fetched, since=iso(since), observed=iso(stamp), journal=journal(db, stamp, prices))
         json.dumps(summary, allow_nan=False)
         db.execute('COMMIT')
         return summary

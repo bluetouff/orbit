@@ -29,6 +29,8 @@ REQUIRED_NUMS = ("current_price", "market_cap", "total_volume")
 OPTIONAL_NUMS = (
     "ath",
     "circulating_supply",
+    "low_24h",
+    "high_24h",
     "galaxy_score",
     "sentiment",
     "social_dominance",
@@ -104,6 +106,36 @@ def is_crypto(coin):
             and not re.search(r'\bxstocks?\b', str(coin.get('name', '')), re.I))
 
 
+def valid_pending(row, since, observed):
+    examples = row['examples']
+    if not isinstance(examples, list) or len(examples) > min(3, row['pending']):
+        return False
+    if not row['pending']:
+        return row['nextDue'] is None
+    period = row['horizon'] * 86400
+    ids = set()
+    try:
+        deadline = datetime.fromisoformat(row['nextDue'].replace('Z', '+00:00'))
+        if not (0 < (deadline-observed).total_seconds() <= period and (deadline-since).total_seconds() >= period):
+            return False
+        for item in examples:
+            if not isinstance(item, dict) or set(item) != {'id', 'since', 'change'}:
+                return False
+            key = item['id']
+            if not isinstance(key, str) or not COIN_ID_RE.fullmatch(key) or key == 'bitcoin' or key in ids:
+                return False
+            ids.add(key)
+            start = datetime.fromisoformat(item['since'].replace('Z', '+00:00'))
+            if not since <= start <= observed or (deadline-start).total_seconds() > period:
+                return False
+            if item['change'] is not None and ((observed-start).total_seconds() <= 120
+                                               or not in_range(item['change'], -100, 100000)):
+                return False
+    except (TypeError, AttributeError, ValueError, OverflowError):
+        return False
+    return True
+
+
 def valid_indicators(data, market):
     """Public v1 contains derived values only. Keep the legacy snapshot readable."""
     if data is None:
@@ -153,14 +185,17 @@ def valid_indicators(data, market):
     kinds.update(f'{side}-{tf}' for side in ('high', 'low') for tf in ('1h', '24h', '7d', '30d'))
     seen = set()
     counts = {'pending', 'missed', 'wins', 'losses', 'n'}
+    base = counts | {'kind', 'horizon', 'median', 'market', 'worst'}
     for row in journal:
-        if not isinstance(row, dict) or set(row) != counts | {'kind', 'horizon', 'median', 'market', 'worst'}:
+        if not isinstance(row, dict) or set(row) not in (base, base | {'nextDue', 'examples'}):
             return False
         if (not isinstance(row['kind'], str) or row['kind'] not in kinds or type(row['horizon']) is not int
                 or row['horizon'] not in (1, 7) or (row['kind'], row['horizon']) in seen):
             return False
         seen.add((row['kind'], row['horizon']))
         if any(type(row[k]) is not int or row[k] < 0 for k in counts) or max(row['wins'], row['losses']) > row['n']:
+            return False
+        if 'nextDue' in row and not valid_pending(row, since, observed):
             return False
         for k in ('median', 'market', 'worst'):
             valid = in_range(row[k], -100, 100000) if row['n'] else row[k] is None
@@ -232,8 +267,11 @@ def main(path):
                 return fail(f"{cid} has invalid {k}")
         if c.get("galaxy_score") is not None and not in_range(c["galaxy_score"], 0, 100):
             return fail(f"{cid} has invalid galaxy_score")
-        if c.get("sentiment") is not None and not in_range(c["sentiment"], -100, 100):
+        if c.get("sentiment") is not None and not in_range(c["sentiment"], 0, 100):
             return fail(f"{cid} has invalid sentiment")
+        if 'low_24h' in c or 'high_24h' in c:
+            if c.get('low_24h') is None or c.get('high_24h') is None or not 0 < c['low_24h'] <= c['current_price'] <= c['high_24h']:
+                return fail(f"{cid} has invalid 24h range")
         if c.get("social_dominance") is not None and not in_range(c["social_dominance"], 0, 100):
             return fail(f"{cid} has invalid social_dominance")
         rank = c.get("market_cap_rank")
