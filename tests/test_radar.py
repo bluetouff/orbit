@@ -171,6 +171,7 @@ class RadarTests(unittest.TestCase):
             data=copy.deepcopy(indicators)
             mutate(data['research']['radar'])
             self.assertFalse(valid(data))
+        del indicators['research']['observatory']
         del indicators['research']['radar']
         self.assertTrue(valid(indicators))
         with patch.object(check,'public',return_value=(json.dumps(current),{})),patch.object(check.time,'time',return_value=START+DAY):

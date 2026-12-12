@@ -40,11 +40,14 @@ async function main(){
           {kind:'recovering',horizon:7,n:0,median:null,worst:null,market:null,wins:0,losses:0,missed:0,pending:11}]};
       const example={kind:'recovering',scope:'all',hours:24,n:20,missed:4,nextDue:null,grade:'weakened',
         median:-2,btc:2,control:3,edge:-5,worst:-7,wins:4,falseSignals:16,recentFalse:8};
-      const {seal,radar}=radarFixture(stamp);
+      const {seal,radar,observatory}=radarFixture(stamp);
+      observatory.reliability.push({kind:'crossing',hours:168,regime:'all',n:0,missed:0,stats:null,
+        nextDue:new Date(Date.parse(stamp)+168*3600000).toISOString()});
       indicators.research={version:1,observed:stamp,since:indicators.since,sequence:108,hash:'e'.repeat(64),
-        seals:[seal],radar,recovery:{start:radar.wave.start,total:51,first:['test-2'],recovered:radar.wave.hits[0].start},
+        seals:[seal],radar,observatory,recovery:{start:radar.wave.start,total:51,first:['test-2'],recovered:radar.wave.hits[0].start},
         macro:{generated:stamp,received:stamp,indices:{us:{value:40,tone:'moderate',observed:stamp,published:stamp,retrieved:stamp,nominal:true}}},
-        windows:[example,{...example,scope:'us/moderate'},{kind:'volume',hours:1,scope:'all',n:1,missed:0,grade:'building',nextDue:null}]};
+        windows:[example,{...example,scope:'us/moderate'},
+          {kind:'recovering',scope:'all',n:0,missed:0,grade:'building',hours:168,nextDue:new Date(Date.parse(stamp)+3600000).toISOString()},{kind:'volume',hours:1,scope:'all',n:1,missed:0,grade:'building',nextDue:null}]};
       const daily=cold?{ok:false,http_status:503,attempted_at:stamp}:{ok:true,fetched_at:stamp};
       const fear_greed=cold?null:{value:22,label:'Extreme Fear',observed_at:stamp,change_7d:-2,change_30d:8};
       const votes=cold?{}:{bitcoin:{...daily,up:60,down:40},ethereum:{...daily,up:0,down:100},
@@ -62,6 +65,13 @@ async function main(){
       return route.fulfill({json:{snapshot:stamp,coins,indicators,fear_greed,votes,status:{coingecko_markets:{ok:true,policy:'demo-250-v1',fetched_at:stamp},alternative_me:daily,coingecko_votes:daily}}});
     });
     await page.goto(origin+'/web/');await page.waitForFunction(()=>state.snapshot);
+    assert.ok(await page.locator('#orbitBrief').isVisible());
+    assert.ok(await page.locator('#orbitBrief .obs-headlines a').count()>=3);
+    await page.locator('#orbitBrief > a').click();
+    await page.locator('#alert-limit').selectOption('5');
+    await page.locator('#alert-risk').check();
+    assert.equal(await page.locator('#orbitBrief [data-alert=true]').count(),1);
+    await page.keyboard.press('Escape');
     await page.locator('#buildWatchlist').click();await page.locator('#welcomeSearch').fill('Bitcoin');await page.getByRole('button',{name:'Ajouter Bitcoin',exact:true}).click();await page.locator('#finishWelcome').click();
     await page.reload();await page.waitForSelector('.tile-hit');assert.equal(await page.locator('#watchCount').textContent(),'1');
     await page.locator('[data-view="market"]').click();
@@ -74,6 +84,13 @@ async function main(){
     await page.locator('[data-tile="test-2"]').waitFor();assert.equal(await page.locator('.tile-hit').count(),1);
     await page.locator('[data-tile="test-2"]').click();
     assert.match(await page.locator('.history-block').textContent(),/Reprise/);
+    assert.ok(await page.locator('.obs-memory').isVisible());
+    await page.setViewportSize({width:320,height:780});
+    assert.ok(await page.locator('.obs-memory').evaluate(d=>d.scrollWidth<=d.clientWidth));
+    await page.setViewportSize({width:1440,height:950});
+    assert.match(await page.locator('.obs-memory').innerText(),/Précédents comparables/);
+    assert.equal(await page.locator('.obs-memory .obs-memory-row').count(),3);
+    assert.equal(await page.locator('.obs-memory .metric-line').count(),1);
     await page.keyboard.press('Escape');
     await page.locator('#filterSelect').selectOption('all');await page.locator('.tile-hit').nth(99).waitFor();
     await page.locator('#filterSelect').selectOption('heavyRise');
@@ -150,12 +167,42 @@ async function main(){
             assert.match(await dialog.innerText(),lang==='fr'?/Hausse généralisée/:/Broad advance/);
             assert.match(await dialog.innerText(),lang==='fr'?/Faux départ/:/False start/);
             assert.match(await dialog.innerText(),/1[.,]25%/);
-            for(const view of ['sectors','changes','replay','report']){
+            assert.match(await dialog.innerText(),lang==='fr'?/Rebond confirmé/:/Confirmed rebound/);
+            for(const view of ['sectors','breadth','fragility','reliability','briefing','changes','replay','report']){
               await page.locator('#radar-'+view).click();
               assert.ok(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth),'overflow '+lang+' '+view+' '+width);
               if(view==='sectors'){
                 assert.equal(await dialog.locator('.radar-row').count(),7);
                 assert.match(await dialog.innerText(),/↑ 6/);
+              }
+              if(view==='breadth'){
+                assert.equal(await dialog.locator('svg circle').count(),25);
+                await page.locator('#breadth-2').click();
+                await page.locator('#breadth-universe').selectOption('true');
+                assert.match(await dialog.locator('.obs-chart').innerText(),/52\/92/);
+                await page.locator('#breadth-universe').selectOption('false');
+                await page.locator('#breadth-1').click();
+              }
+              if(view==='fragility'){
+                assert.equal(await dialog.locator('.obs-flag').count(),5);
+                assert.equal(await dialog.locator('.obs-flag[data-active=true]').count(),3);
+              }
+              if(view==='reliability'){
+                assert.match(await dialog.innerText(),/11\/20/);
+                await page.locator('#reliable-regime').selectOption('broad');
+                assert.match(await dialog.innerText(),/7\/10 → 4\/10/);
+                await page.locator('#reliable-168').click();
+                assert.equal(await dialog.locator('.obs-score').count(),0);
+                assert.equal(await dialog.locator('.obs-pending').count(),0);
+                await page.locator('#reliable-regime').selectOption('all');
+                assert.match(await dialog.locator('.obs-pending').innerText(),/UTC/);
+                assert.match(await dialog.innerText(),lang==='fr'?/avant l’activation/:/earlier windows/);
+                await page.locator('#reliable-24').click();
+                await page.locator('#reliable-regime').selectOption('all');
+              }
+              if(view==='briefing'){
+                assert.equal(await page.locator('#alert-limit').inputValue(),'5');
+                assert.equal(await page.locator('#alert-risk').isChecked(),true);
               }
               if(view==='changes'){
                 assert.match(await dialog.innerText(),/Bitcoin/);
@@ -217,6 +264,25 @@ async function main(){
     await page.locator('#assetTab-market').click();
     assert.match(await page.locator('#assetPane-market').innerText(),/60\.00%/);
     await page.keyboard.press('Escape');
+    // Force two exact local thresholds. Preferences and triggers stay off the wire.
+    await page.evaluate(()=>{
+      const previous=JSON.parse(localStorage.getItem('orbit.visit.v1'));
+      previous.rows.forEach(r=>r.price/=1.05);
+      previous.context.leaders=['defi'];
+      previous.context.alert=false;
+      localStorage.setItem('orbit.visit.v1',JSON.stringify(previous));
+    });
+    await page.reload();await page.waitForFunction(()=>state.snapshot);
+    await page.locator('#orbitBrief > a').click();
+    await page.locator('#alert-limit').waitFor({timeout:3000});
+    assert.equal(await page.locator('.obs-trigger').count(),2,await page.locator('#insightDialog').innerText());
+    assert.match(await page.locator('.obs-trigger').first().innerText(),/±5%/);
+    assert.match(await page.locator('#orbitBrief').innerText(),/Alerts · 2/);
+    await page.locator('#alert-limit').selectOption('10');
+    assert.equal(await page.locator('.obs-trigger').count(),0);
+    await page.keyboard.press('Escape');
+    // Wait for the native dialog close event to remove the deep link before reload.
+    await page.waitForFunction(()=>!location.hash&&!document.getElementById('insightDialog').open);
     cold=true;
     await page.reload();await page.waitForFunction(()=>state.snapshot);
     assert.match(await page.locator('#sourceStatus').textContent(),/HTTP 503/);
@@ -262,14 +328,17 @@ async function main(){
     await page.locator('#radar-privacy').click();
     await page.reload();await page.waitForFunction(()=>state.snapshot);
     assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('orbit.visit.v1'))),{disabled:true});
+    assert.equal(await page.evaluate(()=>localStorage.getItem('orbit.alerts.v1')),null);
     await page.locator('#radar-privacy').click();
     assert.match(await page.locator('#insightDialog').innerText(),/First observation saved/);
     await page.keyboard.press('Escape');
     fail=true;await page.evaluate(()=>refresh());assert.match(await page.locator('#connectionStatus').textContent(),/interrupted/);
+    assert.ok(await page.locator('#orbitBrief').isHidden());
     fail=false;stale=true;
     // Reload clears the in-memory previous snapshot so stale source handling is tested directly.
     await page.reload();await page.waitForFunction(()=>state.snapshot);
     assert.equal(await page.evaluate(()=>C.quoteState(state.snapshot,coins()[0]).usable),false);
+    assert.equal(await page.locator('#orbitBrief').isVisible(),false);
     assert.equal(await page.locator('.signal-rotations').count(),0);
     assert.match(await page.locator('#assetRows').textContent(),/Unavailable/);
     await page.locator('[data-insight="journal"]').click();

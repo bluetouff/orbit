@@ -319,9 +319,159 @@ def valid_radar(data, at, kinds, research):
     return True
 
 
+REGIMES = {'broad','bitcoin','split','stress','mixed'}
+
+
+def measured(n, missed):
+    return count_between(n,0,90) and count_between(missed,0,90-n) and n>=10 and n>=4*missed
+
+
+def valid_fragility(f, at):
+    if set(f) != {'flags','alert','concentration','decline','correlation','stalled','failures'}:
+        return False
+    gain, drop, corr, stalled, failed = (f[k] for k in ('concentration','decline','correlation','stalled','failures'))
+    if gain is not None and (set(gain)!={'share','n','total'} or not count_between(gain['total'],20)
+            or not count_between(gain['n']) or gain['n']!=math.ceil(gain['total']/10)
+            or not in_range(gain['share'],0,100)):
+        return False
+    if drop is not None and (set(drop)!={'n','at','change'} or not count_between(drop['n'],20)
+            or not in_range(drop['change'],-100,100) or not 3600<=at-utc_seconds(drop['at'])<=4200):
+        return False
+    if corr is not None and (set(corr)!={'n','before','after','at'} or not count_between(corr['n'],20)
+            or not 0<=at-utc_seconds(corr['at'])<=87000 or not in_range(corr['before'],-1,1)
+            or not in_range(corr['after'],-1,1)):
+        return False
+    for row,key,minimum in ((stalled,'busy',20),(failed,'lost',1)):
+        if row is not None and (set(row)!={key,'n'} or not count_between(row['n'],minimum)
+                or not count_between(row[key],0,row['n'])):
+            return False
+    flags = [gain and gain['share']>=60,drop and drop['change']<=-10,
+             corr and corr['after']-corr['before']>=.15,stalled and stalled['busy']>=2,
+             2*failed['lost']>=failed['n'] if failed and failed['n']>=3 else None]
+    alert = flags.count(True)>=3 if flags.count(None)<=1 else None
+    return (isinstance(f['flags'],list) and len(f['flags'])==5 and all(a is b for a,b in zip(flags,f['flags']))
+            and f['alert'] is alert)
+
+
+def valid_observatory(research, at, kinds):
+    obs, radar = research['observatory'], research['radar']
+    if (set(obs)!={'version','since','points','sectors','quality','memory','fragility','study','reliability'}
+            or not count_between(obs['version'],1,1)
+            or not utc_seconds(research['since'])<=utc_seconds(obs['since'])<=at
+            or not valid_fragility(obs['fragility'], at)):
+        return False
+    hits = {h['id']:h for h in (radar['wave'] or {}).get('hits',[])}
+    if not isinstance(obs['quality'],dict) or set(obs['quality'])!=set(hits):
+        return False
+    for key,q in obs['quality'].items():
+        h = hits[key]
+        if (set(q)!={'phase','base','peak','kept'} or q['phase'] not in
+                ('confirmed','forming','rolling','weakening','interrupted','exited')
+                or (q['base'] is not None and type(q['base']) is not bool)
+                or not in_range(q['peak'],max(h['change'] or 0,0),100000)
+                or (q['kept'] is None)!=(q['peak']==0 or h['change'] is None)
+                or (q['kept'] is not None and not in_range(q['kept'],0,100))
+                or (q['phase']=='interrupted')!=(h['status']=='interrupted')
+                or (q['phase']=='exited')!=(h['status'] in ('failed','ended'))):
+            return False
+    covered = {s['key'] for s in radar['sectors'] if s['rank'] is not None}
+    if not isinstance(obs['sectors'],dict) or set(obs['sectors'])!=covered:
+        return False
+    for s in obs['sectors'].values():
+        if (set(s)!={'tag','top','without'} or s['tag'] not in ('resilient','behind','broad','rotation','narrow')
+                or (s['top'] is not None and not in_range(s['top'],0,100))
+                or not is_num(s['without']) or s['without']< -100):
+            return False
+    points = obs['points']
+    if not isinstance(points,list) or not 1<=len(points)<=25 or points[-1]['at']!=research['observed']:
+        return False
+    previous = at//3600-25
+    for p in points:
+        instant = utc_seconds(p['at'])
+        if (set(p)!={'at','mode','all','filtered'} or p['mode'] not in REGIMES|{None}
+                or not previous<instant//3600<=at//3600 or instant<utc_seconds(research['since'])):
+            return False
+        previous = instant//3600
+        for group in ('all','filtered'):
+            if not isinstance(p[group],list) or len(p[group])!=3:
+                return False
+            for pair in p[group]:
+                if pair is not None and (not isinstance(pair,list) or len(pair)!=2
+                        or not count_between(pair[1],20) or not count_between(pair[0],0,pair[1])):
+                    return False
+    benchmark = radar['market']
+    if (points[-1]['mode'] != (benchmark and benchmark['mode']) or
+            points[-1]['all'][1] != (benchmark and [benchmark['ahead'],benchmark['n']])):
+        return False
+    memory = obs['memory']
+    if not isinstance(memory,dict) or len(memory)>1000:
+        return False
+    for key,item in memory.items():
+        if (not COIN_ID_RE.fullmatch(key) or set(item)!={'group','samples'}
+                or not isinstance(item['samples'],list) or len(item['samples'])!=4):
+            return False
+        mode,strength,band,tone = item['group'].split('/')
+        if (mode not in REGIMES or mode!=points[-1]['mode'] or strength not in ('ahead','behind','flat')
+                or band not in ('busy','usual','quiet') or tone not in TONES):
+            return False
+        for row in item['samples']:
+            if (not isinstance(row,list) or len(row) not in (2,6) or not count_between(row[0],0,90)
+                    or not count_between(row[1],0,90-row[0]) or (len(row)==6)!=measured(*row[:2])):
+                return False
+            if len(row)==6 and (not all(in_range(x,-100,100000) for x in row[2:5])
+                    or not row[2]<=row[3]<=row[4] or not in_range(row[5],-100,0)):
+                return False
+    for section,limit in (('study',4),('reliability',700)):
+        if not isinstance(obs[section],list) or len(obs[section])>limit:
+            return False
+        seen = set()
+        for row in obs[section]:
+            h,n,missed = row['hours'],row['n'],row['missed']
+            if (not count_between(n,0,90) or not count_between(missed,0,90-n) or type(h) is not int):
+                return False
+            ready = measured(n,missed)
+            if section=='study':
+                if (set(row)!={'hours','tag','n','missed','down','median'} or h not in (24,168)
+                        or row['tag'] not in ('alert','other')
+                        or (ready and (not count_between(row['down'],0,n) or not in_range(row['median'],-100,100000)))
+                        or (not ready and (row['down'] is not None or row['median'] is not None))):
+                    return False
+                seen.add((h,row['tag']))
+                continue
+            kind,regime,stats = row['kind'],row['regime'],row['stats']
+            extra = {'crossing','confirmed','rolling','weakening'}
+            if (set(row)!={'kind','regime','hours','n','missed','stats','nextDue'} or kind not in kinds|extra
+                    or regime not in REGIMES|{'all','unknown'} or h not in (1,24,168,720)
+                    or (stats is not None)!=ready):
+                return False
+            if row['nextDue'] is not None:
+                due = utc_seconds(row['nextDue'])
+                if due < at-600 or not utc_seconds(obs['since'])<=due-3600*h<=at:
+                    return False
+            elif not n+missed:
+                return False
+            seen.add((h,kind,regime))
+            if not ready:
+                continue
+            direction = kind in extra|{'leading','recovering','lagging','fading'}
+            if (set(stats)!={'move','btc','peer','edge','beats','hits','trend'}
+                    or not all(in_range(stats[k],-100,100000) for k in ('move','btc','peer'))
+                    or not in_range(stats['edge'],-100100,100100) or not count_between(stats['beats'],0,n)
+                    or (direction and not count_between(stats['hits'],0,n))
+                    or (not direction and stats['hits'] is not None)):
+                return False
+            trend = stats['trend']
+            if trend is not None and (not direction or n<20 or not isinstance(trend,list)
+                    or len(trend)!=2 or not all(count_between(x,0,10) for x in trend)):
+                return False
+        if len(seen)!=len(obs[section]) or (section=='study' and len(seen)!=4):
+            return False
+    return True
+
+
 def valid_research(data, fetched, kinds):
     try:
-        if (not isinstance(data, dict) or set(data) - {'radar'} != {
+        if (not isinstance(data, dict) or set(data) - {'radar','observatory'} != {
                 'version','since','observed','hash','sequence','ranks','seals','macro','recovery','windows'}
                 or type(data['version']) is not int or data['version'] != 1
                 or type(data['sequence']) is not int or data['sequence'] < 2 or not HASH.fullmatch(data['hash'])):
@@ -363,6 +513,8 @@ def valid_research(data, fetched, kinds):
                     or (pool['first'] and not start < utc_seconds(pool['recovered']) <= at)):
                 return False
         if 'radar' in data and not valid_radar(data['radar'], at, kinds, data):
+            return False
+        if 'observatory' in data and not valid_observatory(data, at, kinds):
             return False
         if not isinstance(data['windows'], list) or len(data['windows']) > 700:
             return False

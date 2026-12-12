@@ -152,8 +152,9 @@
       &&Array.isArray(p.first)&&p.first.length<=p.total&&p.first.every(k=>typeof k==='string'&&ID.test(k)&&k!=='bitcoin')
       &&(p.first.length?recovered>start&&recovered<=at:p.recovered===null)
       ?{first:p.first,start:p.start,total:p.total,recovered:p.recovered}:null;
-    return {observed:data.observed,since:data.since,sequence:data.sequence,hash:data.hash,windows,seals,macro,recovery,
-      radar:typeof OrbitRadar==='undefined'?null:OrbitRadar.normalize(data.radar,at,data.sequence,seals,since)};
+    const radar=typeof OrbitRadar==='undefined'?null:OrbitRadar.normalize(data.radar,at,data.sequence,seals,since);
+    const observatory=typeof OrbitObservatory==='undefined'?null:OrbitObservatory.normalize(data.observatory,radar,since,at);
+    return {observed:data.observed,since:data.since,sequence:data.sequence,hash:data.hash,windows,seals,macro,recovery,radar,observatory};
   }
   function normalizeIndicators(data,source){
     if(data?.version!==1||!source?.ok||data.asOf!==source.fetched_at)return null;

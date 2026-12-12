@@ -16,6 +16,7 @@ no client-side secret, self-hosted logos.**
 ```text
 build_snapshot.py            builder (stdlib only): APIs -> /var/lib/orbit/orbit.json + logos
 orbit_indicators.py          private daily statistics and tracked signal outcomes
+orbit_observatory.py         reversal quality, participation, fragility and matched windows
 orbit_radar.py               regimes, baskets, reversals, hourly replay and UTC reports
 orbit_research.py            prospective cohorts, dated macro context and private evidence
 env.example                  template for /etc/orbit/orbit.env
@@ -27,6 +28,7 @@ web/
   orbit.svg                  local favicon + brand mark
   app.css                    styles
   core.js                    normalization, source freshness, signal math, import and layout
+  observatory.js             signal reliability, local alerts and briefing
   radar.js                   Radar views, archive links and local visit comparison
   app.js                     UI (reads ./data.json + ./logos/, 30-45 s refresh)
   icons/                     locally vendored Lucide icons and upstream license
@@ -196,7 +198,7 @@ There is no backtest or independently calibrated predictive-confidence score.
 BTC-relative crossings after widespread weakness. [Sectors](https://orbit.l0g.fr/#sectors)
 ranks seven disjoint samples of 48 assets in total. See the [rules and membership](web/docs/en/index.html#radar).
 [Visit comparison](https://orbit.l0g.fr/#changes) retains one local snapshot
-of watchlist IDs, USD prices, timestamps and signals in `orbit.visit.v1`.
+of watchlist IDs, USD prices, timestamps, signals and market context in `orbit.visit.v1`.
 Clearing and disabling it leaves only an opt-out flag. No watchlist data
 is included in the public ledger or report downloads.
 
@@ -209,6 +211,31 @@ for closed days with French and English Markdown exports. A day seal covers
 the ledger through its final record, including recorded failures. The closing
 market observation can have a different hash. The current preview remains
 provisional. No external publication or additional provider requests are made.
+
+## Signal observatory
+
+[Briefing](https://orbit.l0g.fr/#briefing) summarizes up to four readings, including
+changes since the last visit. Optional browser-only alerts use `orbit.alerts.v1`.
+Clearing and disabling visit comparisons also clears alerts. There is no background delivery.
+[Participation](https://orbit.l0g.fr/#breadth) compares the full and screened universes.
+[Fragility](https://orbit.l0g.fr/#fragility) shows the five measurements separately.
+[Reliability](https://orbit.l0g.fr/#reliability) compares cohorts with BTC and matched peers,
+by regime at detection. See the [v1 protocol](web/docs/en/index.html#observatory).
+
+The optional `indicators.research.observatory` block has its own `since` and `version`.
+* `points` holds up to 24 actual closed UTC hours and the current reading. For each
+  universe, the 1h, 24h and 7d entries are [ahead of BTC, measured] or null.
+* `quality` covers the current wave and `sectors` covers ranked baskets. `fragility`
+  includes five nullable flags and an alert. `study` compares alert and non-alert
+  cohorts at 24h and 7d. Opposite conditions can overlap.
+* `memory` keys are CoinGecko IDs. Each row gives the current matching group and
+  four samples (1h, 24h, 7d, 30d). Each sample starts with valid and missing counts.
+  With sufficient coverage it adds USD return quartiles and worst observed drawdown in percent.
+* `reliability` groups by signal, horizon and starting regime.
+  `nextDue` is the next scheduled measurement or null. A rate needs ten
+  measured windows and 80% coverage in the latest 90 matching windows. Trend compares
+  the two latest complete blocks of ten. No pre-activation outcomes are inferred.
+  The public read-only tools below expose these aggregates by scope and horizon.
 
 ## Orbit Research API
 
@@ -254,6 +281,7 @@ python3 -m unittest discover -s tests -p 'test_*.py'
 node --check web/core.js
 node --check web/insights.js
 node --check web/radar.js
+node --check web/observatory.js
 node --check web/app.js
 node --check web/i18n.js
 ```

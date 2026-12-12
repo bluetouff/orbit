@@ -70,7 +70,7 @@ async function main(){
     const expected=['orbit.favs.v1','orbit.locale.v1','orbit.settings.v2'];
     if(stored.visit){
       expected.push('orbit.visit.v1');
-      assert.deepEqual(Object.keys(stored.visit).sort(),['at','rows','v']);
+      assert.deepEqual(Object.keys(stored.visit).sort(),['at','context','rows','v']);
       assert.deepEqual(stored.visit.rows.map(r=>r.id),['bitcoin']);
       assert.deepEqual(Object.keys(stored.visit.rows[0]).sort(),['id','phase','price','signals','time']);
     }

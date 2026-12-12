@@ -6,7 +6,8 @@ const OrbitRadar=(()=>{
   const names={ai:'AI',defi:'DeFi',l1:'Layer 1',l2:'Layer 2',rwa:'Real-world assets',infra:'Infrastructure',memes:'Memecoins'};
   const sizes={ai:7,defi:10,l1:9,l2:6,rwa:4,infra:4,memes:8};
   const status={live:'Above threshold',failed:'False start',ended:'Rebound ended',interrupted:'Tracking interrupted'};
-  const pages={radar:'Market',sectors:'Sectors',changes:'Watchlist',replay:'Replay',report:'Daily report'};
+  const pages={radar:'Market',breadth:'Participation',sectors:'Sectors',fragility:'Fragility',reliability:'Reliability',
+    changes:'Watchlist',briefing:'Briefing',replay:'Replay',report:'Daily report'};
   const key='orbit.visit.v1';
   const dateMs=core.time;
   const utc=s=>typeof s==='string'&&/(Z|\+00:00)$/.test(s)?dateMs(s):null;
@@ -73,7 +74,8 @@ const OrbitRadar=(()=>{
   // Only the last local watchlist snapshot survives a new document. Keep the
   // reference fixed during refreshes, even if the user switches timeframe.
   function decodeVisit(raw,now){
-    if(!raw||raw.v!==1||!count(raw.at,now,1)||!Array.isArray(raw.rows)||raw.rows.length>50)return null;
+    const obs=typeof module==='object'&&module.exports?require('./observatory.js'):OrbitObservatory;
+    if(!raw||raw.v!==1||raw.context!=null&&!obs.contextValid(raw.context,raw.at)||!count(raw.at,now,1)||!Array.isArray(raw.rows)||raw.rows.length>50)return null;
     const seen=new Set();
     for(const row of raw.rows){
       if(!asset(row?.id)||seen.has(row.id)||!count(row.time,raw.at,raw.at-600000)||
@@ -109,10 +111,15 @@ const OrbitRadar=(()=>{
   }
   let previous,current=null,stored=true,disabled=false,signature=null;
   if(typeof window!=='undefined')window.addEventListener('storage',event=>{
+    if(event.key===OrbitObservatory.storage){
+      brief();
+      if(location.hash==='#briefing'&&$('insightDialog').open)renderInsight();
+      return;
+    }
     if(event.key!==key&&event.key!==null)return;
     const optOut=readStorage(key,null)?.disabled===true;
     if(optOut===disabled)return;
-    disabled=optOut;previous=null;signature=null;current=null;
+    disabled=optOut;previous=null;signature=null;current=null;brief();
     if($('insightDialog').open&&insight.view==='radar')renderInsight();
   });
   function visit(){
@@ -129,6 +136,7 @@ const OrbitRadar=(()=>{
     if(sig===signature)return;
     signature=sig;
     current=selected.size&&!state.error&&historical()?capture(state.snapshot,selected,Date.now()):null;
+    if(current)current.context=OrbitObservatory.context(historical().research);
     try{
       if(!selected.size){localStorage.removeItem(key);previous=null;}
       else if(current)localStorage.setItem(key,JSON.stringify(current));
@@ -141,8 +149,11 @@ const OrbitRadar=(()=>{
       stored=true;
     }catch{stored=false;}
   }
+  function brief(full=null){
+    OrbitObservatory.brief(previous,current,compare,disabled,full);
+  }
   function route(value){
-    const found=/^#(radar|sectors|changes|replay(?:\/[1-9]\d{0,14})?|report(?:\/\d{4}-\d{2}-\d{2})?)$/.exec(value);
+    const found=/^#(radar|sectors|changes|breadth|briefing|fragility|reliability|replay(?:\/[1-9]\d{0,14})?|report(?:\/\d{4}-\d{2}-\d{2})?)$/.exec(value);
     return found?found[1].split('/'):null;
   }
 
@@ -176,7 +187,7 @@ const OrbitRadar=(()=>{
     line.append(metric('Median',pct(m.median)),metric('Bitcoin',pct(m.btc)),metric('Interquartile range',decimal(m.spread,1)+' pts'));
     summary.append(meter,line);box.append(summary);
   }
-  function wave(box,w){
+  function wave(box,w,data){
     box.append(el('h3','','Reversals against BTC'));
     if(!w){
       box.append(insightNote('No active wave. Tracking starts when at least 60% of 20 or more assets trail BTC by over 0.5% on 24H.'));
@@ -194,11 +205,12 @@ const OrbitRadar=(()=>{
     for(const h of w.hits){
       const section=card(box),head=el('div','insight-heading');
       head.append(liveName(h.id),el('b',h.status==='failed'?'radar-alert':'',status[h.status]));
-      section.append(head,insightNote(date(h.start)+' → '+date(h.last)),
+      section.append(head);OrbitObservatory.hit(section,data?.quality[h.id]);
+      section.append(insightNote(date(h.start)+' → '+date(h.last)),
         el('span','radar-since',t('Since crossing vs BTC')+' · '+pct(h.change)+' · '+t('{n} min',{n:Math.floor((utc(h.last)-utc(h.start))/60000)}),false));
     }
   }
-  function sectors(box,items){
+  function sectors(box,items,data){
     if(!items.length){box.append(insightNote('Sector data unavailable for this observation.'));return;}
     box.append(insightNote('Median return against BTC. Ranks compare the last 24 hours with the preceding six days using the same assets. Baskets are partial and do not overlap.'));
     for(const s of items){
@@ -213,20 +225,22 @@ const OrbitRadar=(()=>{
           metric('Rank change',(change>0?'↑ ':change<0?'↓ ':'')+Math.abs(change)));
         row.append(line,insightNote(t('{n} of {total} ahead of BTC over 24H',{n:s.ahead,total:s.ids.length})));
       }
+      OrbitObservatory.sector(row,data?.sectors[s.key]);
       if(s.ids.length)row.append(el('small','radar-ids',s.ids.join(' · '),false));
     }
   }
   function visits(box){
-    box.append(el('h3','','Since your last visit'),insightNote('One local record per browser contains your watchlist IDs, USD prices, dates and signals. Comparisons use the full market on 24H.'));
+    box.append(el('h3','','Since your last visit'),insightNote('One local record per browser contains your watchlist IDs, USD prices, dates, signals and market context. Comparisons use the full market on 24H.'));
     const control=button(disabled?'Enable comparison':'Clear and disable comparison','text-button',()=>{
       try{
         if(disabled)localStorage.removeItem(key);
-        else localStorage.setItem(key,JSON.stringify({disabled:true}));
-        disabled=!disabled;previous=null;signature=null;current=null;stored=true;visit();
+        else{localStorage.setItem(key,JSON.stringify({disabled:true}));localStorage.removeItem(OrbitObservatory.storage);}
+        disabled=!disabled;previous=null;signature=null;current=null;stored=true;visit();brief();
       }catch{stored=false;}
       renderInsight();
     });
     control.id='radar-privacy';box.append(control);
+    if(!disabled)box.append(link('Local alerts','briefing'));
     if(!stored)box.append(insightNote('Browser storage is unavailable.'));
     if(disabled)return;
     if(!state.selected.size){box.append(insightNote('Add assets to compare them on your next visit.'));return;}
@@ -317,23 +331,29 @@ const OrbitRadar=(()=>{
     const research=historical()?.research,radar=research?.radar;
     if(page==='changes')visits(box);
     else if(!radar)box.append(insightNote('Radar data unavailable for this observation.'));
+    else if(page==='briefing')brief(box);
+    else if(['breadth','fragility','reliability'].includes(page)){
+      if(research.observatory)OrbitObservatory[page](box,research.observatory);
+      else box.append(insightNote('Radar data unavailable for this observation.'));
+    }
     else if(page==='replay')replay(box,radar,id);
     else if(page==='report')report(box,radar,id);
     else{
       box.append(insightNote(t('Full market excluding BTC · {date}',{date:clock(research.observed)})));
-      if(page==='sectors')sectors(box,radar.sectors);
+      if(page==='sectors')sectors(box,radar.sectors,research.observatory);
       else{
         market(box,radar.market);
         const first=radar.sectors.filter(s=>s.rank===1);
         if(first.length&&radar.sectors.filter(s=>s.rank!==null).length>=2)
-          box.append(link(t('Leading baskets')+' · '+first.map(s=>t(names[s.key])).join(', ')+'  →','sectors'));
-        wave(box,radar.wave);
+          box.append(link(t(first[0].now<=0?'Relative resilience':'Leading baskets')+' · '+first.map(s=>t(names[s.key])).join(', ')+'  →','sectors'));
+        wave(box,radar.wave,research.observatory);
       }
     }
     const method=el('a','text-button radar-method','Radar methodology');
-    method.href=OrbitI18n.language==='fr'?'./docs/#radar':'./docs/en/#radar';
+    const section=['breadth','fragility','reliability','briefing'].includes(page)?'observatory':'radar';
+    method.href=(OrbitI18n.language==='fr'?'./docs/#':'./docs/en/#')+section;
     box.append(method);
   }
-  return {render,normalize,route,visit,capture,compare,decodeVisit};
+  return {render,normalize,route,visit,capture,compare,decodeVisit,brief,names,liveName};
 })();
 if(typeof module==='object'&&module.exports)module.exports=OrbitRadar;

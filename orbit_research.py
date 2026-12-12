@@ -12,6 +12,7 @@ from statistics import median
 import zlib
 
 import orbit_radar
+import orbit_observatory
 from orbit_health import timestamp
 
 DAY = 86400
@@ -114,6 +115,8 @@ def verify(db, anchor=None):
     """Verify every private frame, including a previously witnessed hash if supplied."""
     previous, seen, n, last = ZERO, anchor is None, 0, None
     seals, day = {}, {}
+    observations = 0
+    indexed = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='observation_results'").fetchone()
     for seq, at, prev, value, blob in db.execute('SELECT * FROM ledger ORDER BY seq'):
         body = zlib.decompress(blob)
         data = json.loads(body)
@@ -123,11 +126,20 @@ def verify(db, anchor=None):
         if last is not None and last // DAY < at // DAY:
             seals[iso(last)[:10]] = (n, previous, encode(day))
             day = {}
+        for entry in data.get('observatory', {}).get('settled', []):
+            row = indexed and db.execute(
+                'SELECT * FROM observation_results WHERE study=? AND identifier=? AND context=? AND hours=? AND start=?',
+                entry[:5]).fetchone()
+            if not row or list(row) != entry:
+                raise ValueError('Observation differs from the ledger')
+            observations += 1
         accumulate(day, data)
         previous, last, n = value, at, seq
         seen |= value == anchor
     if not n or not seen or seals != {d: (s, h, b) for d, s, h, b in db.execute('SELECT * FROM seals')}:
         raise ValueError('Missing ledger, anchor or day')
+    if indexed and db.execute('SELECT count(*) FROM observation_results').fetchone()[0] != observations:
+        raise ValueError('Unexpected observation outside the ledger')
     return n, previous
 
 
@@ -358,9 +370,11 @@ def update(db, at, stamp, coins, aligned, states, new, previous):
     recovery = rebound(state, at, ranked)
     radar = orbit_radar.observe(db, state, at, rows, ranked)
     closed, opened = track(db, at, state, rows, states, new, ranked, ctx['macro'])
+    study, evidence = orbit_observatory.update(db, state, at, rows, states, ranked, radar, ctx['macro'],
+                                               closed, opened, enter, resolve)
     fields = ['last_updated', 'current_price', 'market_cap', 'total_volume',
               *(f'price_change_percentage_{p}_in_currency' for p in ('1h','24h','7d','30d'))]
-    frame = dict(type='market', stamp=stamp, context=ctx, universe=[c['id'] for c in coins],
+    frame = dict(type='market', stamp=stamp, context=ctx, observatory=evidence, universe=[c['id'] for c in coins],
                  fields=fields, inputs={k: [c.get(f) for f in fields] for k, c in aligned.items()},
                  signals=states, events=new, ranks=ranked, recovery=recovery, radar=radar, opened=opened, closed=closed)
     head = append(db, at, frame)
@@ -372,6 +386,7 @@ def update(db, at, stamp, coins, aligned, states, new, previous):
                   windows=list(summary(db, state, ctx['macro'])))
     previous_radar = state.get('report', {}).get('radar', {})
     report['radar'] = orbit_radar.publish(db, at, radar, previous_radar, seals)
+    report['observatory'] = study
     state.update(stamp=stamp, report=report)
     db.execute("INSERT OR REPLACE INTO meta VALUES('research',?)", (encode(state),))
     return report

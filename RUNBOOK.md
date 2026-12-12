@@ -21,7 +21,7 @@ CoinGecko CDN.
         ^   ^
         |   | Alias /logos  (read-only, long cache)
         | Alias /data.json (read-only, 20 s cache + stale)
-  Apache 443 --> /var/www/html/orbit/{index.html,app.css,i18n.js,core.js,insights.js,radar.js,app.js,icons/}
+  Apache 443 --> /var/www/html/orbit/{index.html,app.css,i18n.js,core.js,insights.js,radar.js,observatory.js,app.js,icons/}
 ```
 
 Repository layout: `web/` (static front), `deploy/` (service, timer, vhost),
@@ -49,6 +49,7 @@ sudo install -o root -g root -m 0644 orbit_health.py /opt/orbit/
 sudo install -o root -g root -m 0644 orbit_indicators.py /opt/orbit/
 sudo install -o root -g root -m 0644 orbit_research.py /opt/orbit/
 sudo install -o root -g root -m 0644 orbit_radar.py /opt/orbit/
+sudo install -o root -g root -m 0644 orbit_observatory.py /opt/orbit/
 sudo install -o root -g root -m 0755 scripts/validate_snapshot.py /opt/orbit/validate_snapshot.py
 
 sudo install -d -m 755 /var/www/html/orbit
@@ -57,6 +58,7 @@ sudo install -o root -g root -m 0644 web/app.css    /var/www/html/orbit/app.css
 sudo install -o root -g root -m 0644 web/core.js    /var/www/html/orbit/core.js
 sudo install -o root -g root -m 0644 web/insights.js /var/www/html/orbit/insights.js
 sudo install -o root -g root -m 0644 web/radar.js    /var/www/html/orbit/radar.js
+sudo install -o root -g root -m 0644 web/observatory.js    /var/www/html/orbit/observatory.js
 sudo install -o root -g root -m 0644 web/i18n.js    /var/www/html/orbit/i18n.js
 sudo install -o root -g root -m 0644 web/app.js     /var/www/html/orbit/app.js
 sudo install -d -m 755 /var/www/html/orbit/icons
@@ -345,17 +347,28 @@ Unavailable context does not block quotes. No new CoinGecko call is made.
 After activation, run from the repository root.
 
 ```bash
-python3 scripts/verify_collection.py --research --radar --sentiment
+python3 scripts/verify_collection.py --research --radar --observatory --sentiment
 sudo /usr/bin/python3 -B -m scripts.research_report
 ```
 
 The public check requires two distinct market and ledger advances and validates
-the Radar block on each read. Zero reports before the first UTC close and zero
+the Radar and Observatory blocks on each read. Zero reports before the first UTC close and zero
 hours before the first hour boundary are valid. No extra service or provider
 calls are required. The collector resumes a running wave from actual earlier
 ledger inputs and never changes historical records. Pre-Radar replay shows
 only previously recorded signals. Closed reports and hourly observations are
 cached in the private SQLite metadata. Monitor response size against the 6 MB limit.
+
+Observatory runs inside the existing Research transaction. The first upgraded
+collection creates an append-only `observation_results` table in the private SQLite
+store. The read-only chain check verifies the settled values against the ledger.
+Monitor the additional rows and index sizes when planning backups. The public block
+starts a new prospective series at activation. Previous ledger frames may fill
+the descriptive hourly chart and resume a wave, never new results. Zero matches
+and unknown correlation or alert status can be valid during initial collection.
+If the US context is unavailable, asset matches stay empty and other readings continue.
+The release backup includes the new Python module. Rollback preserves the database,
+including recorded windows. Keep the existing Bluesky pilot and timer unchanged.
 
 For a private replay at an exact timestamp add `--at 2026-12-12T19:00:00Z`
 to the read-only check. The result uses the latest observation within ten

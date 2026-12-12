@@ -87,7 +87,7 @@ def unpack(row):
     return frame
 
 
-def step(hits, ids, at, ranked, quotes):
+def step(hits, ids, at, ranked, quotes, previous=None):
     """One crossing per member per wave. Keep the final quote when a crossing ends."""
     for cid in ids:
         hit = hits.get(cid)
@@ -98,18 +98,32 @@ def step(hits, ids, at, ranked, quotes):
             hit['status'] = 'interrupted'
             continue
         if not r:
+            if previous is not None:
+                previous.pop(cid, None)
             continue
         price, btc = quotes[cid], quotes[BTC]
         if not hit:
+            prior = previous.get(cid) if previous is not None else None
+            if previous is not None:
+                previous[cid] = (at, price, btc, r['relative'])
             if r['relative'] <= .5 + 1e-10:
                 continue
+            # Keep the trailing window's old denominator fixed. If that path
+            # doesn't cross, rolling the base was necessary for the crossing.
+            base = None
+            if (prior and 0 < at-prior[0] <= MAX_GAP and price[0] > prior[1][0]
+                    and btc[0] > prior[2][0]):
+                fixed = (100+prior[3]) * (price[1]/prior[1][1]) / (btc[1]/prior[2][1])
+                base = fixed <= 100.5 + 1e-10
             hits[cid] = dict(start=at, last=at, asset=price, btc=btc, asset_at=price[0],
-                             btc_at=btc[0], status='live', change=None)
+                             btc_at=btc[0], status='live', change=None, peak=0, base=base)
             continue
         if price[0] <= hit['asset_at'] or btc[0] <= hit['btc_at']:
             continue
         relative = 100*((price[1]/hit['asset'][1])/(btc[1]/hit['btc'][1])-1)
         hit['change'] = relative if math.isfinite(relative) and -100 < relative <= 100000 else None
+        if hit['change'] is not None:
+            hit['peak'] = max(hit['peak'], relative)
         hit.update(last=at, asset_at=price[0], btc_at=btc[0])
         if r['relative'] <= .5 + 1e-10:
             hit['status'] = 'failed' if at - hit['start'] <= HOUR else 'ended'
@@ -121,18 +135,19 @@ def wave(db, state, at, rows, ranked):
         state.pop('watch', None)
         return None
     start, ids = pool['start'], pool['ids']
-    if state.get('watch', {}).get('start') != start:
-        state['watch'] = dict(start=start, hits={})
+    watch = state.get('watch', {})
+    if watch.get('start') != start or 'prior' not in watch:
+        watch = state['watch'] = dict(start=start, hits={}, prior={})
         # On upgrade resume the live v1 wave from original observations only.
         if start < at:
             for row in db.execute('SELECT * FROM ledger WHERE at>=? AND at<? ORDER BY at,seq', (start, at)):
                 frame = unpack(row)
                 if frame['type'] == 'market':
                     quotes = {k: (timestamp(c[0]), c[1]) for k, c in frame['inputs'].items()}
-                    step(state['watch']['hits'], ids, frame['at'], frame['ranks'], quotes)
+                    step(watch['hits'], ids, frame['at'], frame['ranks'], quotes, watch['prior'])
     hits = state['watch']['hits']
     quotes = {k: (timestamp(c['last_updated']), c['current_price']) for k,c in rows.items()}
-    step(hits, ids, at, ranked, quotes)
+    step(hits, ids, at, ranked, quotes, watch['prior'])
     covered = [k for k in ids if k in ranked]
     above = sum(ranked[k]['relative'] > .5 + 1e-10 for k in covered)
     thin = above*10 < len(covered) if len(covered)*5 >= len(ids)*4 and above else None
@@ -203,8 +218,12 @@ def digest_text(day, totals, close):
                           infra='Infrastructure', memes='Memecoins')
             names = ', '.join(labels[item['key']] for item in leaders)
             perf = format(leaders[0]['now'], '.2f')
-            fr.append(f"En tête face au BTC sur 24 h, {names.replace('AI','IA')} avec une médiane de {perf.replace('.',',')} %.")
-            en.append(f"Leading baskets against BTC over 24 hours include {names} with a median of {perf}%.")
+            if leaders[0]['now'] <= 0:
+                fr.append(f"Aucun panier classé ne dépasse le BTC sur 24 h. Meilleure médiane pour {names.replace('AI','IA')} à {perf.replace('.',',')} %.")
+                en.append(f"No ranked basket beat BTC over 24 hours. {names} recorded the best median at {perf}%.")
+            else:
+                fr.append(f"En tête face au BTC sur 24 h, {names.replace('AI','IA')} avec une médiane de {perf.replace('.',',')} %.")
+                en.append(f"Leading baskets against BTC over 24 hours include {names} with a median of {perf}%.")
         wave = close['wave']
         if wave and wave['crossed']:
             fr.append(f"La vague suivie compte {wave['crossed']} franchissements et {wave['failed']} faux départs.")

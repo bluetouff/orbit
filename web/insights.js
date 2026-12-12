@@ -77,6 +77,7 @@ function assetHistory(c,result){
       precedent(section,r);
     }else section.append(insightNote('Aligned comparisons unavailable'));
   }
+  OrbitObservatory.memory(section,c.id);
   section.append(el('h3','','Activity and risk'));
   const grid=currentRisk(c);
   if(m?.rank90!=null)grid.append(metric('90D percentile',scoreText(m.rank90)));

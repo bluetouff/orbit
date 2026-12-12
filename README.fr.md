@@ -29,6 +29,14 @@ Le [radar](https://orbit.l0g.fr/#radar) indique le régime de marché, les retou
 
 Le [replay](https://orbit.l0g.fr/#replay) reprend les signaux réellement enregistrés sur les 24 dernières heures terminées et jusqu’à 30 journées archivées. Le [rapport du jour](https://orbit.l0g.fr/#report) reste provisoire jusqu’à la clôture UTC. Le rapport daté se partage via `#report/AAAA-MM-JJ` et se télécharge en Markdown. Le bloc `indicators.research.radar` du flux public alimente ces vues sans nouvel appel aux fournisseurs.
 
+## Observatoire des signaux
+
+Le [briefing](https://orbit.l0g.fr/#briefing) présente jusqu’à quatre informations, dont les changements depuis votre dernière visite. Les alertes locales sont facultatives. La désactivation de la comparaison efface aussi les réglages `orbit.alerts.v1`. Elles fonctionnent uniquement quand Orbit est ouvert.
+
+La [diffusion](https://orbit.l0g.fr/#breadth) compare la part des actifs devant le BTC avec ou sans les stablecoins et actifs tokenisés identifiés. Le radar distingue un effet de fenêtre, un rebond confirmé et un essoufflement. Les secteurs détaillent la participation et la concentration. Chaque fiche recherche des périodes comparables pour le même actif.
+
+La [fragilité](https://orbit.l0g.fr/#fragility) détaille cinq critères et suit les périodes avec et sans alerte. La [fiabilité](https://orbit.l0g.fr/#reliability) compare les signaux au BTC et aux actifs de capitalisation proche, par régime et échéance. Le bloc `indicators.research.observatory` conserve sa propre date de départ. La [méthode](web/docs/index.html#observatory) sépare les relevés historiques des résultats prospectifs. Il faut dix périodes mesurées et 80 % de couverture pour publier des statistiques.
+
 ## Orbit Research
 
 La vue [Rotations et recherche](https://orbit.l0g.fr/#research) permet de situer une rotation dans sa phase, de suivre les premiers rebonds après une faiblesse collective et de retrouver les résultats à 1 h, 24 h, 7 jours et 30 jours. Le [guide](web/docs/index.html#research) détaille les comparables, les seuils de publication et les limites. Chaque indice [l0g](https://l0g.fr/api/v1/risk.json) est daté et traité séparément. Les données de secours restent identifiables.
@@ -71,6 +79,7 @@ Les dates d’origine sont préservées. Un fichier ancien reste signalé comme 
 node --check web/core.js
 node --check web/insights.js
 node --check web/radar.js
+node --check web/observatory.js
 node --check web/app.js
 node --check web/i18n.js
 node --test tests/*.test.cjs

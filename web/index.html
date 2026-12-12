@@ -11,6 +11,7 @@
 <script src="i18n.js?v=orbit2-crypto-1" defer></script>
 <script src="core.js?v=orbit2-crypto-1" defer></script>
 <script src="insights.js?v=orbit2-crypto-1" defer></script>
+<script src="observatory.js?v=orbit2-crypto-1" defer></script>
 <script src="radar.js?v=orbit2-crypto-1" defer></script>
 <script src="app.js?v=orbit2-crypto-1" defer></script>
 </head>
@@ -57,6 +58,7 @@
       <p class="local-note">On this device only. No account.</p>
     </section>
     <section class="map-section" aria-label="Asset performance heatmap">
+      <section id="orbitBrief" aria-label="Briefing" hidden></section>
       <div class="map-heading"><div><h2 id="mapTitle">Watchlist</h2><span id="mapSummary"></span></div><span id="marketAge" class="source-age">Waiting for data</span></div>
       <div class="insight-strip">
         <div class="segments" role="group" aria-label="Return benchmark"><button data-base="USD" aria-pressed="true">USD</button><button data-base="BTC" aria-pressed="false">BTC</button></div>

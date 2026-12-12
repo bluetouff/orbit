@@ -21,7 +21,7 @@ TOOLS = {
     'orbit_research': ('Current research context, coverage and first BTC-relative recoveries.', {}),
     'orbit_resilience': ('Current phase, rank and compounded 24h return vs BTC by CoinGecko ID.', {'asset': ID}),
     'orbit_signal_stats': ('Non-overlapping signal windows. Hours from detection. USD percentages, gap in points.', {'hours': HOURS}),
-    'orbit_precedents': ('Previous rotation entries in the same phase and rank third, full reference.',
+    'orbit_precedents': ('Rotation entries by phase and rank third plus matched asset windows when available.',
                           {'asset': ID, 'hours': HOURS}),
     'orbit_daily_digest': ('Closing SHA-256 for an archived UTC day in the latest 90 seals.',
                            {'day': dict(type='string', pattern=r'^\d{4}-\d{2}-\d{2}$')})
@@ -67,11 +67,17 @@ class Research:
     def query(self, name, args):
         data = self.snapshot()
         out = dict(INFO, version=1, observed=data['observed'], hash=data['hash'])
+        obs = data.get('observatory')
+        if obs and name!='orbit_daily_digest':
+            out['observatory'] = dict(version=obs['version'], since=obs['since'],
+                                      method='https://orbit.l0g.fr/docs/en/#observatory')
         if name == 'orbit_research':
             out.update({k: data[k] for k in ('since', 'sequence', 'macro', 'recovery')})
             out['ranked'] = len(data['ranks'])
             if 'radar' in data:
                 out['radar'] = {k: data['radar'][k] for k in ('market', 'sectors', 'wave', 'preview')}
+            if obs:
+                out['observatory'].update({k:obs[k] for k in ('points','sectors','fragility','study')})
         elif name == 'orbit_daily_digest':
             out['digest'] = next((s for s in data['seals'] if s['day'] == args['day']), None)
             report = next((r for r in data.get('radar', {}).get('reports', []) if r['day'] == args['day']), None)
@@ -79,11 +85,22 @@ class Research:
                 out.update(report=report, url='https://orbit.l0g.fr/#report/'+report['day'])
         elif name == 'orbit_signal_stats':
             out['windows'] = [w for w in data['windows'] if w['hours'] == args['hours'] and w['scope'] == 'all']
+            if obs:
+                out['observatory']['reliability'] = [r for r in obs['reliability'] if r['hours']==args['hours']]
         else:
             rank = data['ranks'].get(args['asset'])
+            if obs:
+                out['observatory']['quality'] = obs['quality'].get(args['asset'])
             out.update(asset=args['asset'], rank=rank)
             if name == 'orbit_precedents':
                 out['windows'] = []
+                item = obs and obs['memory'].get(args['asset'])
+                if item:
+                    sample = item['samples'][HOURS['enum'].index(args['hours'])]
+                    memory = dict(group=item['group'], hours=args['hours'], n=sample[0], missed=sample[1])
+                    if len(sample)==6:
+                        memory.update(zip(('q1','median','q3','worstDrawdown'),sample[2:]))
+                    out['observatory']['memory'] = memory
                 if rank and rank['total'] >= 10:
                     scope = 'top' if 3*rank['rank'] <= rank['total'] else (
                         'bottom' if 3*rank['rank'] > 2*rank['total'] else 'middle')
