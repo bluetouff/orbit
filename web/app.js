@@ -28,6 +28,22 @@ function byId(id){return coins().find(c=>c.id===id);}
 function sourceCoins(){return state.view==='market'?coins().slice(0,100):[...state.selected].map(byId).filter(Boolean);}
 function mapCoins(){return state.onboarding&&!state.selected.size?['bitcoin','ethereum','solana','chainlink','uniswap','aave'].map(byId).filter(Boolean):sourceCoins();}
 function currentReturn(c,tf=state.settings.tf){return C.quoteState(state.snapshot,c).usable?c[C.TF[tf]]:null;}
+function displayBase(){return state.onboarding?'USD':state.settings.base;}
+function displayReturn(c){
+  if(displayBase()==='USD')return currentReturn(c);
+  const result=eventsFor(c)?.relativeBTC;
+  return result?.dated&&C.quoteState(state.snapshot,c).usable?result.value:null;
+}
+function historical(){
+  const data=state.snapshot?.indicators,btc=byId('bitcoin');
+  if(!data||!btc||!C.quoteState(state.snapshot,btc).usable||C.time(btc.last_updated)!==C.time(data.observed))return null;
+  return data;
+}
+function measured(c){
+  const data=historical();
+  return data&&c&&C.quoteState(state.snapshot,c).usable&&c.last_updated&&
+    Math.abs(C.time(c.last_updated)-C.time(data.observed))<=60000?data.metrics.get(c.id):null;
+}
 function eventsFor(c){return state.analysis?.byId.get(c.id);}
 function toggleCoin(id){
   if(!C.ID.test(id))return;
@@ -54,9 +70,11 @@ function render(){
   document.querySelectorAll('[data-tf]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tf===state.settings.tf)));
   document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===state.view)));
   $('filterSelect').value=state.settings.filter;$('sizeSelect').value=state.settings.metric;
-  $('filterSelect').querySelector('[value="divergence"]').disabled=state.settings.tf!=='24h';
+  $('patternGroup').label=t('Price × activity · 24H');
+  $('rotationGroup').label=t('BTC rotations · 7D');
+  for(const option of $('patternGroup').children)option.disabled=state.settings.tf!=='24h';
   $('filterNotice').hidden=state.onboarding||state.settings.tf==='24h';
-  $('filterNotice').textContent=t('Divergences are available in 24H.');
+  $('filterNotice').textContent=t('Price and activity are compared in 24H only.');
   const listMode=!state.onboarding&&state.settings.layout==='list';
   document.querySelector('.map-section').classList.toggle('list-mode',listMode);
   $('stage').hidden=listMode;$('assetList').hidden=!listMode;$('listTools').hidden=!listMode;
@@ -68,10 +86,12 @@ function render(){
   $('closeSignals').title=t('Hide signals');
   $('closeSignals').setAttribute('aria-label',$('closeSignals').title);
   $('mapTitle').textContent=t(state.onboarding?(state.selected.size?'Your selection':'Market preview'):state.view==='market'?'Crypto market':'Watchlist');
-  const list=mapCoins(),returns=list.filter(c=>C.quoteState(state.snapshot,c).usable).map(c=>c[C.TF[state.settings.tf]]).filter(Number.isFinite);
+  const list=mapCoins(),returns=list.filter(c=>displayBase()==='USD'||c.id!=='bitcoin').map(displayReturn).filter(Number.isFinite);
   const missing=state.view==='fav'?state.selected.size-sourceCoins().length:0;
-  $('mapSummary').textContent=t(list.length===1?'{n} asset':'{n} assets',{n:list.length})+(missing?t(' · {n} unavailable',{n:missing}):'')+(returns.length?t(' · mean {value}',{value:pct(returns.reduce((a,b)=>a+b,0)/returns.length)}):'');
-  $('periodCaption').textContent=t('{period} crypto performance · USD',{period:t(periods[state.settings.tf])});
+  $('mapSummary').textContent=t(list.length===1?'{n} asset':'{n} assets',{n:list.length})+(missing?t(' · {n} unavailable',{n:missing}):'')+(returns.length?t(' · mean {value}',{value:pct(returns.reduce((a,b)=>a+b,0)/returns.length)})+' '+displayBase():'');
+  $('periodCaption').textContent=t('{period} performance · {base}',{period:t(periods[state.settings.tf]),base:displayBase()});
+  renderBreadth();
+  if($('insightDialog').open)renderInsight();
   renderSources();renderMarketContext();renderSignals();renderAssetList();drawMap();renderSelection();
 }
 function renderSelection(){
@@ -138,7 +158,7 @@ function renderSignals(){
   $('signalCount').textContent=items.length;$('panelCount').textContent=items.length;
   $('signalsPanel').querySelector('.eyebrow').textContent=t(state.view==='market'?'In the top 100':'In your watchlist');
   $('signalsTitle').firstChild.textContent=t('Signals')+' ';
-  $('signalContext').textContent=t('{period} · {n} reference assets',{period:t(periods[state.settings.tf]),n:analysis.price.n});
+  $('signalContext').textContent=t('{period} · {n} reference assets',{period:t(periods[state.settings.tf]),n:analysis.price.n})+' · USD';
   const container=$('signalList'),focused=container.contains(document.activeElement)?document.activeElement.dataset.signal:null;container.replaceChildren();
   if(!items.length){
     let title='No active signals',body='No thresholds crossed in this selection.';
@@ -154,7 +174,7 @@ function renderSignals(){
     const top=el('span','signal-item-top');top.append(coinImage(c),el('b','',c.name,false),el('span',c[C.TF[state.settings.tf]]>=0?'up':'down',pct(c[C.TF[state.settings.tf]])));
     const reading=signalReading(c,event.kind),label=el('span','signal-label-row');
     label.append(el('strong','signal-label',event.label),el('b','signal-score',decimal(reading.value)));
-    row.append(top,label,signalGauge(reading,true),el('span','signal-meta',event.kind==='divergence'?'24H z-score gap · threshold > 1.2':t('{period} z-score · threshold {threshold}',{period:t(state.settings.tf.toUpperCase()),threshold:event.kind==='price'?'|z| > 2':'> 2'})));
+    row.append(top,label,signalGauge(reading,true),el('span','signal-meta',event.kind==='divergence'?patternDetail(eventsFor(c)):t('{period} z-score · threshold {threshold}',{period:t(state.settings.tf.toUpperCase()),threshold:event.kind==='price'?'|z| > 2':'> 2'})));
     row.title='CoinGecko · '+t('Collected {date}',{date:date(C.sourceState(state.snapshot,'coingecko_markets').stamp)});
     container.append(row);
   }
@@ -164,19 +184,22 @@ function renderSignals(){
 }
 function filteredCoins(){return mapCoins().filter(c=>{
   if(state.onboarding)return true;
-  const p=currentReturn(c),r=eventsFor(c);
+  const p=displayReturn(c),r=eventsFor(c);
+  if(Object.hasOwn(C.ROTATIONS,state.settings.filter))return (state.settings.reference==='all'||!C.referenceGroup(c.id))&&r?.rotation?.phase===state.settings.filter;
+  if(Object.hasOwn(C.PATTERNS,state.settings.filter))return r?.events.some(e=>e.pattern===state.settings.filter);
   return state.settings.filter==='all'||state.settings.filter==='gainers'&&p!=null&&p>0||state.settings.filter==='losers'&&p!=null&&p<0||state.settings.filter==='divergence'&&r?.divergence!=null||state.settings.filter==='anomaly'&&r?.events.some(e=>e.kind!=='divergence');
 });}
 function renderAssetList(){
   if($('assetList').hidden)return;
   const rows=$('assetRows'),focused=rows.contains(document.activeElement)?document.activeElement.dataset.listAsset:null,scroll=$('assetList').scrollTop;
   const query=C.text($('assetSearch').value,80).toLocaleLowerCase(locale());
-  const list=C.sortedCoins(filteredCoins().filter(c=>(c.name+' '+c.symbol).toLocaleLowerCase(locale()).includes(query)),state.settings.sort,state.analysis,state.settings.tf,c=>C.quoteState(state.snapshot,c).usable,locale());
-  rows.replaceChildren();$('listEmpty').hidden=list.length>0;$('returnColumn').textContent=t(state.settings.tf.toUpperCase());
+  const list=C.sortedCoins(filteredCoins().filter(c=>(c.name+' '+c.symbol).toLocaleLowerCase(locale()).includes(query)),state.settings.sort,state.analysis,state.settings.tf,c=>C.quoteState(state.snapshot,c).usable,locale(),displayBase());
+  rows.replaceChildren();$('listEmpty').hidden=list.length>0;$('returnColumn').textContent=t(state.settings.tf.toUpperCase())+' · '+displayBase();
   for(const c of list){
     const row=el('tr'),identity=el('td','list-identity'),open=button('','asset-row-button',()=>openAsset(c.id));open.dataset.listAsset=c.id;
     const name=el('span','list-name');name.append(el('b','',c.symbol.toUpperCase(),false),el('span','',c.name,false));open.append(coinImage(c),name);identity.append(open);
-    const live=C.quoteState(state.snapshot,c).usable,p=currentReturn(c),events=eventsFor(c),details=el('span','list-mobile-meta');
+    const live=C.quoteState(state.snapshot,c).usable,p=displayReturn(c),events=eventsFor(c),details=el('span','list-mobile-meta');
+    if(events?.rotation)name.append(el('small','phase '+events.rotation.phase,C.ROTATIONS[events.rotation.phase]));
     details.textContent=t('Price {price} · Cap {cap} · Vol {volume}',{price:price(live?c.current_price:null),cap:big(live?c.market_cap:null),volume:big(live?c.total_volume:null)});identity.append(details);
     row.append(identity,el('td','list-price',price(live?c.current_price:null)),el('td',p==null?'muted':p>=0?'up':'down',pct(p)),el('td','list-cap',big(live?c.market_cap:null)),el('td','list-volume',big(live?c.total_volume:null)));
     const signal=el('td','list-signal'),number=events?.available?events.events.length:null;
@@ -191,9 +214,9 @@ function paintMap(){
   const stage=$('stage'),w=stage.clientWidth,h=stage.clientHeight,dpr=Math.min(devicePixelRatio||1,2);
   if(w<=0||h<=0)return;
   canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
-  const list=filteredCoins(),max=Math.max(1,...list.map(c=>Math.abs(currentReturn(c)||0)));
+  const list=filteredCoins(),max=Math.max(1,...list.map(c=>Math.abs(displayReturn(c)||0)));
   // Keep selection order stable. Only areas change with the chosen metric.
-  rects=C.squarify(list.map(c=>({id:c.id,coin:c,value:!C.quoteState(state.snapshot,c).usable?1:state.settings.metric==='perf'?.12+.88*Math.abs(currentReturn(c)||0)/max:Math.max(1,c[state.settings.metric]||1)})),{x:0,y:0,w,h});
+  rects=C.squarify(list.map(c=>({id:c.id,coin:c,value:!C.quoteState(state.snapshot,c).usable?1:state.settings.metric==='perf'?.12+.88*Math.abs(displayReturn(c)||0)/max:Math.max(1,c[state.settings.metric]||1)})),{x:0,y:0,w,h});
   const hits=$('tileButtons'),active=document.activeElement?.dataset?.tile,focused=rects.some(r=>r.id===active)?active:null;
   hits.replaceChildren();$('mapMessage').hidden=!!list.length;
   if(!list.length){
@@ -206,9 +229,9 @@ function paintMap(){
   for(const r of rects){
     paintTile(r);
     const b=button('', 'tile-hit',()=>openAsset(r.id));b.dataset.tile=r.id;b.tabIndex=(focused?r.id===focused:r===rects[0])?0:-1;
-    const p=currentReturn(r.coin),events=eventsFor(r.coin)?.events||[];
-    b.setAttribute('aria-label',r.coin.name+', '+pct(p)+', '+t(state.settings.tf.toUpperCase())+(events.length?', '+events.map(e=>t(e.label)).join(', '):''));
-    b.dataset.current=String(C.quoteState(state.snapshot,r.coin).usable);
+    const p=displayReturn(r.coin),events=eventsFor(r.coin)?.events||[];
+    b.setAttribute('aria-label',r.coin.name+', '+pct(p)+' '+displayBase()+', '+t(state.settings.tf.toUpperCase())+(events.length?', '+events.map(e=>t(e.label)).join(', '):''));
+    b.dataset.current=String(p!=null);
     b.style.left=r.x+'px';b.style.top=r.y+'px';b.style.width=r.w+'px';b.style.height=r.h+'px';
     b.addEventListener('pointerenter',()=>showTooltip(r));b.addEventListener('pointerleave',hideTooltip);b.addEventListener('focus',()=>showTooltip(r));b.addEventListener('blur',hideTooltip);
     b.addEventListener('keydown',e=>{const delta={ArrowRight:1,ArrowDown:1,ArrowLeft:-1,ArrowUp:-1}[e.key];if(delta){e.preventDefault();const buttons=[...hits.children],index=buttons.indexOf(b),next=buttons[(index+delta+buttons.length)%buttons.length];b.tabIndex=-1;next.tabIndex=0;next.focus();}});
@@ -226,9 +249,9 @@ function logo(c){
 function paintTile(r){
   const x=r.x+2,y=r.y+2,w=Math.max(0,r.w-4),h=Math.max(0,r.h-4);
   if(w<1||h<1)return;
-  const c=r.coin,p=currentReturn(c),result=eventsFor(c),strength=Math.min(Math.abs(p||0)/12,1);
+  const c=r.coin,p=displayReturn(c),result=eventsFor(c),strength=Math.min(Math.abs(p||0)/12,1);
   ctx.save();ctx.beginPath();ctx.roundRect(x,y,w,h,Math.min(6,w/2,h/2));ctx.clip();
-  ctx.fillStyle=p==null?'#24282c':p>=0?`hsl(154 40% ${23+strength*13}%)`:`hsl(354 39% ${25+strength*13}%)`;ctx.fillRect(x,y,w,h);
+  ctx.fillStyle=!p?'#24282c':p>0?`hsl(154 40% ${23+strength*13}%)`:`hsl(354 39% ${25+strength*13}%)`;ctx.fillRect(x,y,w,h);
   if(result?.events.length){ctx.strokeStyle=result.divergence!=null?'#85d8ed':'#f7d877';ctx.lineWidth=4;ctx.strokeRect(x+1,y+1,w-2,h-2);}
   const img=logo(c),badge=result?.events.length&&Math.min(w,h)>76?22:0;
   const symbolHeight=w>=48&&h-badge>=54?16:0;
@@ -240,10 +263,17 @@ function paintTile(r){
   if(img&&content.logo>8){ctx.save();ctx.beginPath();ctx.arc(x+w/2,top+content.logo/2,content.logo/2,0,Math.PI*2);ctx.clip();ctx.drawImage(img,x+(w-content.logo)/2,top,content.logo,content.logo);ctx.restore();}
   if(fs>=6){ctx.font=`650 ${fs}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='top';ctx.fillText(text,x+w/2,top+content.logo+(img?content.gap:0));}
   if(symbolHeight){ctx.font='650 11px system-ui';ctx.fillStyle='#e5f2ec';ctx.textAlign='center';ctx.textBaseline='top';ctx.fillText(c.symbol.toUpperCase(),x+w/2,top+block-symbolHeight+3,w-12);}
-  if(badge){ctx.font='600 10px system-ui';ctx.textAlign='left';ctx.textBaseline='top';ctx.fillStyle=result.divergence!=null?'#b9edfa':'#fff0b3';ctx.fillText(t(result.divergence!=null?'DIVERGENCE':'ANOMALY'),x+10,y+8,w-20);}
+  if(badge){ctx.font='600 10px system-ui';ctx.textAlign='left';ctx.textBaseline='top';ctx.fillStyle=result.divergence!=null?'#b9edfa':'#fff0b3';ctx.fillText(t(result.divergence!=null?'Price × activity':'ANOMALY'),x+10,y+8,w-20);}
   ctx.restore();
 }
-function showTooltip(r){const node=$('tileTooltip');node.textContent=r.coin.name+' · '+r.coin.symbol.toUpperCase()+' · '+pct(currentReturn(r.coin));node.hidden=false;node.style.left=Math.max(8,Math.min(r.x+8,$('stage').clientWidth-node.offsetWidth-8))+'px';node.style.top=Math.max(8,Math.min(r.y+8,$('stage').clientHeight-node.offsetHeight-8))+'px';}
+function showTooltip(r){
+  const node=$('tileTooltip'),result=eventsFor(r.coin),parts=[r.coin.name,pct(currentReturn(r.coin))+' USD'];
+  if(result?.relativeBTC.dated)parts.push(pct(result.relativeBTC.value)+' BTC');
+  if(result?.rotation)parts.push(t(C.ROTATIONS[result.rotation.phase]));
+  node.textContent=parts.join(' · ');node.hidden=false;
+  node.style.left=Math.max(8,Math.min(r.x+8,$('stage').clientWidth-node.offsetWidth-8))+'px';
+  node.style.top=Math.max(8,Math.min(r.y+8,$('stage').clientHeight-node.offsetHeight-8))+'px';
+}
 function hideTooltip(){$('tileTooltip').hidden=true;}
 function renderChoosers(){
   renderChoices('welcomeResults',$('welcomeSearch').value,12,false);renderChoices('manageResults',$('manageSearch').value,manageLimit,$('selectedOnly').checked);renderSelection();
@@ -273,26 +303,29 @@ function signalReading(c,kind){
   const result=eventsFor(c),event=result?.events.find(e=>e.kind===kind);
   const value=kind==='price'?result?.priceZ:kind==='activity'?result?.activityZ:
     Number.isFinite(result?.priceZ)&&Number.isFinite(result?.activityZ)?result.priceZ-result.activityZ:null;
-  return {kind,value:Number.isFinite(value)?value:null,active:!!event,threshold:kind==='divergence'?1.2:2,
-    label:{price:'Price anomaly',activity:'Turnover anomaly',divergence:'Price / activity gap'}[kind],
-    status:event?.label||(!result?.available?result?.reason||'Signals unavailable':kind!=='price'&&state.settings.tf!=='24h'?'24H only':!Number.isFinite(value)?'Insufficient activity data':'Within threshold')};
+  return {kind,value:Number.isFinite(value)?value:null,active:!!event,threshold:kind==='divergence'?null:2,
+    label:{price:'Price anomaly',activity:'Turnover anomaly',divergence:'Price × activity'}[kind],
+    status:event?.label||(!result?.available?result?.reason||'Signals unavailable':kind!=='price'&&state.settings.tf!=='24h'?'24H only':!Number.isFinite(value)?'Insufficient activity data':kind==='divergence'?'No matching pattern':'Within threshold')};
 }
+function patternDetail(result){return t('Price z {p} · Activity z {a}',{p:decimal(result.priceZ),a:decimal(result.activityZ)});}
 function signalGauge(reading,compact=false){
   const {kind,value,threshold,active,label}=reading,extent=Math.max(4,Math.ceil(Math.abs(value||0)));
   const gauge=el('div','signal-gauge '+kind+(active?' is-active':'')+(value===null?' is-unavailable':'')+(compact?' compact':''));
   gauge.setAttribute('role','img');
-  gauge.setAttribute('aria-label',value===null?t(label)+': '+t(reading.status):t('{label}: {value} {unit}. Threshold {rule} {threshold}',{label:t(label),value:decimal(value),unit:t(kind==='divergence'?'z-score gap':'z-score'),rule:t(kind==='activity'?'above':'absolute value above'),threshold:decimal(threshold,kind==='divergence'?1:0)}));
+  gauge.setAttribute('aria-label',value===null?t(label)+': '+t(reading.status):threshold===null?t('Signed z-score gap')+' '+decimal(value)+' · '+t(reading.status):t('{label}: {value} {unit}. Threshold {rule} {threshold}',{label:t(label),value:decimal(value),unit:t('z-score'),rule:t(kind==='activity'?'above':'absolute value above'),threshold:decimal(threshold,0)}));
   const track=el('span','gauge-track');track.setAttribute('aria-hidden','true');
   if(value!==null){
     const position=v=>(v+extent)/(2*extent)*100;
-    const band=el('span','gauge-band');band.style.left=(kind==='activity'?0:position(-threshold))+'%';band.style.right=(100-position(threshold))+'%';track.append(band);
+    if(threshold!==null){
+      const band=el('span','gauge-band');band.style.left=(kind==='activity'?0:position(-threshold))+'%';band.style.right=(100-position(threshold))+'%';track.append(band);
+      for(const boundary of kind==='activity'?[threshold]:[-threshold,threshold]){const tick=el('span','gauge-threshold');tick.style.left=position(boundary)+'%';track.append(tick);}
+    }
     const zero=el('span','gauge-zero');track.append(zero);
-    for(const boundary of kind==='activity'?[threshold]:[-threshold,threshold]){const tick=el('span','gauge-threshold');tick.style.left=position(boundary)+'%';track.append(tick);}
     const fill=el('span','gauge-fill');fill.style.left=Math.min(50,position(value))+'%';fill.style.width=Math.abs(position(value)-50)+'%';track.append(fill);
     const marker=el('span','gauge-marker');marker.style.left=position(value)+'%';track.append(marker);
   }
   gauge.append(track);
-  if(!compact){const scale=el('span','gauge-scale');scale.setAttribute('aria-hidden','true');scale.append(el('span','',value===null?'':String(-extent)),el('span','',value===null?'Unavailable':(kind==='activity'?'z > ':'|z| > ')+decimal(threshold,kind==='divergence'?1:0)),el('span','',value===null?'':'+'+extent));gauge.append(scale);}
+  if(!compact){const scale=el('span','gauge-scale');scale.setAttribute('aria-hidden','true');scale.append(el('span','',value===null?'':String(-extent)),el('span','',value===null?'Unavailable':threshold===null?'Signed z-score gap':(kind==='activity'?'z > ':'|z| > ')+decimal(threshold,0)),el('span','',value===null?'':'+'+extent));gauge.append(scale);}
   return gauge;
 }
 function renderAssetSignals(c){
@@ -317,6 +350,7 @@ function renderAssetSignals(c){
     value.append(el('b','',reading.value===null?'N/A':(reading.value>=0?'+':'')+decimal(reading.value)),el('span','',kind==='divergence'?'z gap':'z-score'));
     heading.append(copy,value);row.append(heading,signalGauge(reading));section.append(row);
   }
+  section.append(assetHistory(c,result));
   const foot=el('div','signal-footnote');
   if(c.last_updated)foot.append(el('p','observation-quality',t('Price observed {date}',{date:date(c.last_updated)})));
   if(relative?.reason)foot.append(el('p','',t('vs BTC')+': '+t(relative.reason)));
@@ -342,7 +376,7 @@ function renderAsset(){
   const identity=$('assetIdentity');identity.replaceChildren(coinImage(c));const name=el('div');name.append(el('h2','',c.name,false),el('span','muted',c.symbol.toUpperCase(),false));name.querySelector('h2').id='assetTitle';identity.append(name);
   const body=$('assetContent');body.replaceChildren();
   const live=C.quoteState(state.snapshot,c).usable,value=currentReturn(c);
-  const head=el('div','asset-price'),quote=el('div','asset-quote');quote.append(el('b','',price(live?c.current_price:null)),el('span',value==null?'muted':value>=0?'up':'down',pct(value)+' · '+t(state.settings.tf.toUpperCase())));
+  const head=el('div','asset-price'),quote=el('div','asset-quote');quote.append(el('b','',price(live?c.current_price:null)),el('span',value==null?'muted':value>=0?'up':'down',pct(value)+' USD · '+t(state.settings.tf.toUpperCase())));
   const fav=button('','icon-button',()=>toggleCoin(c.id));fav.id='assetFavorite';fav.title=t(state.selected.has(c.id)?'Remove from watchlist':'Add to watchlist');fav.setAttribute('aria-label',fav.title);fav.setAttribute('aria-pressed',String(state.selected.has(c.id)));fav.append(icon('star'));head.append(quote,fav);body.append(head);
   const tabs=el('div','asset-tabs');tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label',t('Asset details'));
   for(const [id,label] of [['signals','Signals'],['market','Market data']]){
@@ -397,6 +431,7 @@ $('buildWatchlist').addEventListener('click',()=>{if(state.selected.size){state.
 $('exploreMarket').addEventListener('click',()=>{state.onboarding=false;state.view='market';render();document.querySelector('[data-view="market"]').focus();});
 $('settingsBtn').addEventListener('click',()=>openDialog('settingsDialog'));
 $('methodBtn').addEventListener('click',()=>openDialog('methodDialog'));
+wireInsights();
 $('finishWelcome').addEventListener('click',()=>{state.onboarding=false;state.settings.filter='all';save();render();$('manageBtn').focus();});
 $('welcomeSearch').addEventListener('input',renderChoosers);$('manageSearch').addEventListener('input',()=>{manageLimit=80;renderChoosers();});$('selectedOnly').addEventListener('change',renderChoosers);
 $('moreCoins').addEventListener('click',()=>{manageLimit+=80;renderChoosers();});

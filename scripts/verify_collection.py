@@ -5,7 +5,7 @@ import json
 import time
 
 from deploy_front import public
-from validate_snapshot import is_crypto, market_max_age, demo_quotes_current
+from validate_snapshot import is_crypto, market_max_age, demo_quotes_current, valid_indicators
 
 
 class CollectionError(ValueError):
@@ -38,8 +38,12 @@ def inspect(data, now):
         raise CollectionError('Expected exclusively crypto assets')
     if any('xstock' in key.lower() for key in data.get('status', {})):
         raise CollectionError('Retired source remains in public feed')
-    if data['status']['coingecko_markets'].get('policy') == 'demo-250-v1' and not demo_quotes_current(data, now):
-        raise CollectionError('Insufficient current dated crypto prices')
+    market = data['status']['coingecko_markets']
+    if market.get('policy') == 'demo-250-v1':
+        if not demo_quotes_current(data, now):
+            raise CollectionError('Insufficient current dated crypto prices')
+        if not data.get('indicators') or not valid_indicators(data['indicators'], market):
+            raise CollectionError('Missing or inconsistent indicators')
     return result, len(coins)
 
 

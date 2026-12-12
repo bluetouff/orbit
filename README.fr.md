@@ -13,6 +13,13 @@ Favoris et carte de marché crypto, par l0g Lab. Logiciel sous [licence MIT](LIC
 - Interface FR/EN, navigation au clavier, import et export JSON locaux.
 - Vue liste avec recherche, tri et chiffres lisibles sur mobile ; symboles dans les tuiles assez grandes.
 - Référence statistique filtrée optionnelle, exclusions partielles sourcées et datées, comparaison des nombres de signaux.
+- Performance en USD ou face au BTC sur la carte et la liste. Les compteurs excluent le BTC et exigent des cotations synchronisées.
+- Rotations sur deux périodes successives de six jours et 24 heures. Zone neutre de ±0,5 % et quatre configurations prix et activité sur 24 h.
+- Classement du ratio volume sur capitalisation sur 90 jours, volatilité quotidienne sur 7 et 30 jours et détection des sorties de faible volatilité.
+- Risque des favoris sur 30 ou 90 jours, avec bêta, corrélation au BTC, repli maximal et résistance les jours de baisse. Les paires de favoris sont sélectionnées dans le navigateur.
+- Bilan des nouveaux signaux à 24 heures et sept jours sur 30 jours glissants. Les résultats en attente et les mesures manquées sont séparés.
+
+Le collecteur constitue les séries au fil des observations, sans appel supplémentaire aux fournisseurs. Une journée manquante interrompt le calcul. La base SQLite privée reste hors de la racine publique. Seuls les indicateurs calculés et les bilans agrégés s’ajoutent au flux. La méthode figure dans le [guide](web/docs/index.html).
 
 Orbit ne passe aucun ordre et ne connecte aucun portefeuille.
 

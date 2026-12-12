@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="app.css?v=orbit2-crypto-1">
 <script src="i18n.js?v=orbit2-crypto-1" defer></script>
 <script src="core.js?v=orbit2-crypto-1" defer></script>
+<script src="insights.js?v=orbit2-crypto-1" defer></script>
 <script src="app.js?v=orbit2-crypto-1" defer></script>
 </head>
 <body>
@@ -31,7 +32,10 @@
       <div class="segments" id="viewControl" role="group" aria-label="View"><button data-view="fav" aria-pressed="true">Watchlist <span id="watchCount">0</span></button><button data-view="market" aria-pressed="false">Crypto</button></div>
       <div class="segments periods" id="periodControl" aria-label="Performance period"><button data-tf="1h">1H</button><button data-tf="24h">24H</button><button data-tf="7d">7D</button><button data-tf="30d">30D</button></div>
       <div class="segments layout-control" role="group" aria-label="Display"><button data-layout="map" aria-pressed="true">Map</button><button data-layout="list" aria-pressed="false">List</button></div>
-      <label class="select-label">Show<select id="filterSelect"><option value="all">All assets</option><option value="divergence">Divergences</option><option value="anomaly">Anomalies</option><option value="gainers">Gainers</option><option value="losers">Losers</option></select></label>
+      <label class="select-label">Show<select id="filterSelect"><option value="all">All assets</option><option value="anomaly">Anomalies</option><option value="gainers">Gainers</option><option value="losers">Losers</option>
+        <optgroup label="Price × activity · 24H" id="patternGroup"><option value="divergence">Price × activity</option><option value="heavyRise">High-activity rally</option><option value="thinRise">Low-activity rally</option><option value="busyFlat">High activity, flat price</option><option value="heavyFall">High-activity decline</option></optgroup>
+        <optgroup label="BTC rotations · 7D" id="rotationGroup"><option value="leading">Persistent strength</option><option value="recovering">Recovery</option><option value="fading">Losing ground</option><option value="lagging">Persistent weakness</option><option value="neutral">Near parity</option></optgroup>
+      </select></label>
       <label class="select-label">Size<select id="sizeSelect"><option value="perf">Performance</option><option value="market_cap">Market cap</option><option value="total_volume">Volume</option></select></label>
       <button id="signalsToggle" class="signals-toggle" aria-controls="signalsPanel" aria-expanded="true"><img class="icon" src="icons/panel-right.svg" alt=""><span id="signalsToggleLabel">Signals</span><span id="signalCount">0</span></button>
     </div>
@@ -53,6 +57,11 @@
     </section>
     <section class="map-section" aria-label="Asset performance heatmap">
       <div class="map-heading"><div><h2 id="mapTitle">Watchlist</h2><span id="mapSummary"></span></div><span id="marketAge" class="source-age">Waiting for data</span></div>
+      <div class="insight-strip">
+        <div class="segments" role="group" aria-label="Return benchmark"><button data-base="USD" aria-pressed="true">USD</button><button data-base="BTC" aria-pressed="false">BTC</button></div>
+        <div class="breadth-copy" id="breadthSummary" aria-live="polite"></div>
+        <div class="insight-links"><button data-insight="rotation">Rotations</button><button data-insight="risk">Watchlist risk</button><button data-insight="journal">Signal results</button></div>
+      </div>
       <div class="list-tools" id="listTools" hidden><label class="search-box"><img class="icon" src="icons/search.svg" alt=""><input id="assetSearch" type="search" maxlength="80" placeholder="Search this selection" aria-label="Search this selection" autocomplete="off" spellcheck="false"></label><label class="select-label">Sort<select id="sortSelect"><option value="rank">Market rank</option><option value="name">Name</option><option value="performance">Performance</option><option value="market_cap">Market cap</option><option value="total_volume">Volume</option><option value="signals">Signals</option></select></label></div>
       <div id="assetList" class="asset-list" hidden><table><caption class="sr-only">Assets in this selection</caption><thead><tr><th scope="col">Asset</th><th scope="col" class="list-price">Price</th><th scope="col" id="returnColumn">24H</th><th scope="col" class="list-cap">Market cap</th><th scope="col" class="list-volume">24H volume</th><th scope="col">Signals</th></tr></thead><tbody id="assetRows"></tbody></table><p id="listEmpty" class="empty-description" role="status" hidden>No matching assets</p></div>
       <p id="filterNotice" class="filter-notice" role="status" hidden></p>
@@ -62,7 +71,7 @@
         <div id="mapMessage" class="map-message" role="status"><img src="orbit.svg" width="66" height="66" alt=""><h3 id="mapMessageTitle">Loading market data</h3><p id="mapMessageBody"></p><button id="resetFilter" class="secondary" hidden>Show all assets</button></div>
         <div id="tileTooltip" role="tooltip" hidden></div>
       </div>
-      <div class="map-footer"><span id="periodCaption">24-hour performance</span><span class="legend"><span>Down</span><i></i><span>Up</span></span></div>
+      <div class="map-footer"><span id="periodCaption">24-hour performance</span><a class="provider" href="https://www.coingecko.com/en/api" target="_blank" rel="noopener noreferrer">Powered by CoinGecko</a><span class="legend"><span>Down</span><i></i><span>Up</span></span></div>
     </section>
     <aside id="signalsPanel" class="signals-panel" aria-labelledby="signalsTitle">
       <div class="panel-heading"><div><p class="eyebrow">In your watchlist</p><h2 id="signalsTitle">Signals <span id="panelCount">0</span></h2></div><button id="closeSignals" class="icon-button" title="Hide signals" aria-label="Hide signals"><img class="icon" src="icons/x.svg" alt=""></button></div>
@@ -75,7 +84,7 @@
     </aside>
     <section id="homeFaq" class="home-faq" aria-labelledby="faqTitle" hidden>
       <h2 id="faqTitle">Frequently asked questions</h2>
-      <details><summary>What is a divergence?</summary><p>A gap between an asset's 24-hour price z-score and its trading-activity z-score. An absolute gap above 1.2 is highlighted. It describes a difference, not proof of buying pressure, selling pressure or a future move.</p></details>
+      <details><summary>How do price and activity interact?</summary><p>Orbit compares the 24-hour move with trading volume relative to market cap. A strong rally with low activity and a flat price with very high activity are two distinct signals. Volume alone cannot identify net buying.</p></details>
       <details><summary>What makes a move unusual?</summary><p>A price return more than two standard deviations from the reference mean, or unusually high 24-hour volume relative to market cap. The reference includes crypto assets with usable data, not just your favorites.</p></details>
       <details><summary>How current are the data?</summary><p>The Demo profile collects up to 250 cryptos every 5 minutes. The browser checks the shared snapshot every 30 to 45 seconds. Collection and price timestamps are checked separately; prices older than 10 minutes are unavailable.</p></details>
       <details><summary>Where are my favorites stored?</summary><p>On this device, in your browser. Up to 50 assets, without an account. Your selection is not sent to the server. A local JSON export is available for backup or transfer.</p></details>
@@ -91,6 +100,11 @@
 <dialog id="settingsDialog" aria-labelledby="settingsTitle"><div class="dialog-heading"><h2 id="settingsTitle">Watchlist settings</h2><button class="icon-button" data-close title="Close" aria-label="Close"><img class="icon" src="icons/x.svg" alt=""></button></div><button id="exportBtn" class="setting-command"><img class="icon" src="icons/download.svg" alt=""><span>Export watchlist<small>Assets and display preferences</small></span></button><button id="importBtn" class="setting-command"><img class="icon" src="icons/upload.svg" alt=""><span>Import watchlist<small>From an Orbit2 JSON file</small></span></button><p class="local-note">Your file is read on this device and is never uploaded.</p></dialog>
 <input id="importFile" type="file" accept=".json,application/json" hidden>
 <dialog id="importDialog" aria-labelledby="importTitle"><div class="dialog-heading"><h2 id="importTitle">Import watchlist</h2><button class="icon-button" data-close title="Close" aria-label="Close"><img class="icon" src="icons/x.svg" alt=""></button></div><p id="importSummary"></p><fieldset><legend>Selection</legend><label><input type="radio" name="importMode" value="merge" checked> Merge with my assets</label><label><input type="radio" name="importMode" value="replace"> Replace my selection</label></fieldset><p id="importWarning" role="status"></p><button id="confirmImport" class="primary">Import</button></dialog>
+<dialog id="insightDialog" aria-labelledby="insightTitle">
+  <div class="dialog-heading"><h2 id="insightTitle"></h2><button class="icon-button" data-close title="Close" aria-label="Close"><img class="icon" src="icons/x.svg" alt=""></button></div>
+  <div id="insightContent"></div>
+  <button id="insightMethod" class="text-button">Methodology</button>
+</dialog>
 <dialog id="methodDialog" aria-labelledby="methodTitle">
   <div class="dialog-heading"><h2 id="methodTitle">Signal methodology</h2><button class="icon-button" data-close title="Close" aria-label="Close"><img class="icon" src="icons/x.svg" alt=""></button></div>
   <div class="prose">
@@ -100,10 +114,14 @@
     <h3>Relative comparisons</h3><p>Against BTC: 100 × ((100 + asset return %) / (100 + BTC return %) - 1), for the same period. Against the median: asset return minus median return, in percentage points. These comparisons add context, not independent confirmations or predictions.</p>
     <p>Missing or invalid BTC returns suppress the relative comparison, as does a BTC return of -100%. Supplied observation times must be current and at most one minute apart. Collection-only snapshots remain explicitly labelled: synchronisation cannot be verified without observation times.</p>
     <h3>Anomalies</h3><p>A return more than two population standard deviations above or below the reference mean is highlighted. A 24-hour volume-to-market-cap ratio is also highlighted above two standard deviations, after a log10(1 + 1000 × ratio) transformation.</p>
-    <h3>Divergences</h3><p>On the 24H view only, the price and activity z-scores are compared. An absolute difference above 1.2 is highlighted. Activity uses 24-hour volume; it is not compared with other return periods. These are heuristic thresholds, not probabilities or evidence of accumulation.</p>
-    <h3>Sources and limits</h3><p>Market observations come from CoinGecko. LunarCrush readings are separate context and do not determine these signals. FRED observations have their own publication dates. Extreme outliers and the composition of the reference can affect the result. This compares different assets at one moment, not an asset against its own history.</p>
+    <h3>Price × activity</h3><p>Over 24H a rise above 0.5% with price z ≥ 1.5 requires activity z ≥ 1 or ≤ −0.5. A decline below −0.5% with price z ≤ −1.5 requires activity z ≥ 1. Within ±0.5% the activity threshold is z &gt; 2. The signed gap is descriptive.</p>
+    <h3>BTC rotations · 7D</h3><p>Divide the seven-day relative growth factor by the last 24-hour factor to isolate the first six days. A return within ±0.5% in either interval means near parity. Breadth excludes BTC and requires aligned prices in both currencies.</p>
+    <h3>Activity and risk</h3><p>One synchronized sample per day. Daily volatility uses the sample standard deviation of simple USD returns. A breakout requires the preceding seven-day volatility below 60% of the preceding 30-day volatility and the new seven-day value at least equal to that baseline. Turnover is ranked against 90 previous daily ratios.</p>
+    <p>Correlation uses Pearson. Beta is the slope of daily returns against BTC. Drawdown measures the largest decline from a prior daily peak. Resilience measures how often the asset beats BTC on its down days, with at least five such days. Gaps interrupt the series.</p>
+    <h3>Signal results</h3><p>New episodes across the full market excluding BTC are followed for 24 hours and seven days. The first synchronized sample up to ten minutes after the target is used. Missing outcomes are counted separately. The comparison uses the other assets present at entry with valid exit prices. Episodes can overlap.</p>
+    <h3>Sources and limits</h3><p>CoinGecko supplies market data. LunarCrush and FRED are separate context. Outliers and the choice of reference affect these comparisons. Past results do not predict future returns.</p>
     <p>The Demo profile requires a successful collection within 7 minutes and a dated price within 10 minutes. Failed or undated data is unavailable. The legacy one-minute profile keeps its 3-minute limit. A zero signal count does not guarantee low risk.</p>
-    <p>Invalid supplied timestamps are excluded. Observation coverage describes data availability, not a confidence score. No signal history or visitor tracking is stored. Only favorites, display preferences and language are saved locally in your browser.</p>
+    <p>The server tracks market signals without visitor identifiers. Your watchlist, display preferences and language stay in this browser.</p>
   </div>
 </dialog>
 <div id="toast" role="status" aria-live="polite"></div>

@@ -1,0 +1,202 @@
+'use strict';
+// Deferred alongside app.js. All watchlist operations stay in the current document.
+const insight={view:'rotation',risk:30,journal:1,pair:null};
+const insightLabels={rotation:'BTC rotations · 7D',risk:'Watchlist risk',journal:'Signal results'};
+
+function wireInsights(){
+  document.querySelectorAll('[data-base]').forEach(b=>b.addEventListener('click',()=>changeSetting('base',b.dataset.base)));
+  document.querySelectorAll('[data-insight]').forEach(b=>b.addEventListener('click',()=>{
+    insight.view=b.dataset.insight;
+    renderInsight();openDialog('insightDialog');$('insightDialog').scrollTop=0;
+  }));
+  $('insightMethod').addEventListener('click',()=>openDialog('methodDialog'));
+}
+function renderBreadth(){
+  const base=displayBase(),box=$('breadthSummary');
+  document.querySelectorAll('[data-base]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.base===base)));
+  box.replaceChildren();
+  if(state.onboarding)return;
+  const selected=C.breadth(sourceCoins(),state.analysis,base),market=C.breadth(coins(),state.analysis,base);
+  if(!market.n||!state.analysis.market.available){
+    box.append(el('span','','Aligned comparisons unavailable'));return;
+  }
+  const fraction=s=>s.n?s.up+'/'+s.n:'–';
+  const measure=el('span','breadth-value');
+  measure.append(el('b','',fraction(selected)),document.createTextNode(' '+t(base==='BTC'?'ahead of BTC':'rising in USD')));
+  const reference=el('span','breadth-reference');
+  reference.append(document.createTextNode(t(state.settings.reference==='screened'?'Screened':'Market')+' '),el('b','',fraction(market)));
+  box.append(measure,reference,el('span','breadth-note','Excl. BTC'));
+  box.title=t('Aligned assets before filters. Coverage {n}/{total} in the selection and {market}/{all} in the reference.',
+    {n:selected.n,total:selected.total,market:market.n,all:market.total});
+}
+function scoreText(n){return Number.isFinite(n)?decimal(n):'N/A';}
+function rateText(n){return Number.isFinite(n)?decimal(n,1)+'%':'N/A';}
+function turnoverText(c){return rateText(C.quoteState(state.snapshot,c).usable&&c.market_cap>0?100*(c.total_volume/c.market_cap):null);}
+function progressNote(days,n){
+  const box=el('div','history-progress');
+  const text=t('{days}/{n} daily returns collected',{days,n});
+  const progress=el('progress','sample-progress');progress.max=n;progress.value=days;
+  progress.setAttribute('aria-label',text);box.append(progress,insightNote(text));return box;
+}
+function insightNote(text){return el('p','insight-note',text);}
+function assetHistory(c,result){
+  const section=el('section','history-block'),r=result?.rotation,m=measured(c);
+  if(c.id!=='bitcoin'){
+    section.append(el('h3','','BTC rotations · 7D'));
+    if(r){
+      const line=el('div','metric-line');
+      line.append(metric('First six days',pct(r.first)),metric('Last 24 hours',pct(r.day)),metric('7D',pct(r.week)));
+      section.append(el('b','phase '+r.phase,C.ROTATIONS[r.phase]),line);
+    }else section.append(insightNote('Aligned comparisons unavailable'));
+  }
+  section.append(el('h3','','Activity and risk'));
+  const grid=el('div','metric-line');
+  grid.append(metric('Volume / cap',turnoverText(c)),metric('90D percentile',scoreText(m?.rank90)));
+  if(m?.days>=7)grid.append(metric('7D volatility',rateText(m.vol7)));
+  if(m?.days>=30)grid.append(metric('30D volatility',rateText(m.vol30)),
+    metric('30D drawdown',pct(m.drawdown30)),metric('30D BTC beta',scoreText(m.beta30)));
+  section.append(grid);
+  if(!m){section.append(insightNote('Daily history unavailable'));return section;}
+  if(m.days<30)section.append(progressNote(m.days,m.days<7?7:30));
+  if(m.expansion)section.append(el('b','phase recovering','Volatility breakout'));
+  if(m.rank90>=95)section.append(el('b','phase leading','Top 5% turnover'));
+  section.append(insightNote(t('Daily returns {n}/90 · Turnover {a}/90 · {date}',{n:m.days,a:m.activityDays,date:date(historical().sample)})));
+  return section;
+}
+function renderRotations(box){
+  const included=c=>state.settings.reference==='all'||!C.referenceGroup(c.id);
+  const list=sourceCoins().filter(included),market=coins().filter(included);
+  const rotation=c=>eventsFor(c)?.rotation;
+  box.append(insightNote('First six days, then the last 24 hours against Bitcoin. Within ±0.5% in either period counts as near parity.'));
+  const items=list.filter(rotation),universe=market.filter(rotation);
+  if(!universe.length){box.append(insightNote('Aligned comparisons unavailable'));return;}
+  const grid=el('div','phase-grid');
+  const heading=el('div','phase-row phase-heading');
+  heading.append(el('span','','Six days → 24H'),el('span','',state.view==='market'?'Top 100':'Watchlist'),
+    el('span','',state.settings.reference==='screened'?'Screened':'Market'));
+  grid.append(heading);
+  const directions={leading:'↑  ↑',recovering:'↓  ↑',fading:'↑  ↓',lagging:'↓  ↓',neutral:'≈'};
+  for(const [key,label] of Object.entries(C.ROTATIONS)){
+    const matches=c=>rotation(c).phase===key,selected=items.filter(matches);
+    const row=button('','phase-row',()=>{
+      $('insightDialog').close();$('assetSearch').value='';changeSetting('filter',key);$('filterSelect').focus();
+    });
+    row.disabled=!selected.length;row.id='rotation-'+key;
+    const title=el('span','phase '+key);title.append(el('b','',directions[key]),document.createTextNode(t(label)));
+    row.append(title,el('strong','',selected.length),el('span','',universe.filter(matches).length));
+    grid.append(row);
+  }
+  box.append(grid,insightNote(t('Aligned excluding BTC · selection {n} · reference {m}',{n:items.length,m:universe.length})));
+  const changes=items.filter(c=>['fading','recovering'].includes(rotation(c).phase))
+    .sort((a,b)=>Math.abs(rotation(b).day)-Math.abs(rotation(a).day));
+  if(changes.length){
+    box.append(el('h3','','Changes in direction'));
+    for(const c of changes){
+      const r=rotation(c),b=button('','episode-link',()=>openAsset(c.id));
+      b.id='change-'+c.id;
+      b.append(el('b','',c.symbol.toUpperCase(),false),el('span','phase '+r.phase,C.ROTATIONS[r.phase]),
+        el('span','',pct(r.first)+' → '+pct(r.day)));
+      box.append(b);
+    }
+  }
+}
+function horizonButtons(box,choices){
+  const group=el('div','segments insight-periods');
+  group.setAttribute('role','group');group.setAttribute('aria-label',t('Performance period'));
+  for(const [n,label] of choices){
+    const choice=button(label,'',()=>{insight[insight.view]=n;renderInsight();});
+    choice.id='horizon-'+n;
+    choice.setAttribute('aria-pressed',String(insight[insight.view]===n));group.append(choice);
+  }
+  box.append(group);
+}
+function renderRisk(box){
+  const n=insight.risk,assets=[...state.selected].map(byId).filter(Boolean);
+  horizonButtons(box,[[30,'30D'],[90,'90D']]);
+  if(!assets.length){box.append(insightNote('Choose the assets you want to follow.'));return;}
+  const data=historical();
+  if(!data?.sample){box.append(insightNote('Daily history unavailable'));return;}
+  const eligible=assets.filter(c=>measured(c)?.days>=n);
+  box.append(insightNote(t('Daily USD returns · {n}/{total} ready · {date}',{n:eligible.length,total:state.selected.size,date:date(data.sample)})));
+  box.append(insightNote('Resilience counts wins against BTC on days when BTC fell. At least five down days are required.'));
+  const pairs=assets.filter(c=>measured(c)&&data.index.has(c.id));
+  if(pairs.length>=2){
+    const panel=el('section','pair-panel');
+    let best=null;
+    for(const a of pairs)for(const b of pairs){
+      const rho=C.pairCorrelation(data,a.id,b.id);
+      if(rho!==null&&(!best||rho>best.rho))best={a,b,rho};
+    }
+    if(best){
+      panel.append(el('h3','','Highest correlation · 30D'),el('strong','pair-best',
+        best.a.symbol.toUpperCase()+' / '+best.b.symbol.toUpperCase()+'   '+scoreText(best.rho),false));
+      const label=el('label','select-label','Compare with'),select=el('select');
+      select.id='riskPair';
+      for(const c of pairs){const option=el('option','',c.name,false);option.value=c.id;select.append(option);}
+      if(!pairs.some(c=>c.id===insight.pair))insight.pair=best.a.id;
+      select.value=insight.pair;select.addEventListener('change',()=>{insight.pair=select.value;renderInsight();});
+      label.append(select);panel.append(label);box.append(panel);
+    }
+  }
+  if(!$('riskPair'))box.append(insightNote('Pair correlations need two assets with 30 complete daily returns and nonzero volatility.'));
+  for(const c of assets){
+    const row=el('section','risk-row'),title=el('div','insight-heading'),m=measured(c);
+    const link=button('','text-button',()=>openAsset(c.id));link.textContent=c.name;link.id='risk-'+c.id;
+    title.append(link,el('span','',m?t('{n} daily returns',{n:m.days}):'Unavailable'));row.append(title);
+    if(m){
+      const grid=el('div','metric-line');
+      grid.append(metric('Volume / cap',turnoverText(c)),metric('90D percentile',scoreText(m.rank90)));
+      if(m.days>=7)grid.append(metric('7D volatility',rateText(m.vol7)));
+      if(m.days>=30)grid.append(metric('30D volatility',rateText(m.vol30)));
+      if(m.days>=n){
+        const negative=m['downDays'+n];
+        grid.append(metric('BTC correlation',scoreText(m['corr'+n])),metric('BTC beta',scoreText(m['beta'+n])),
+          metric('Max drawdown',pct(m['drawdown'+n])),
+          metric('Resilience',rateText(m['resist'+n])),metric('BTC down days',negative??'N/A'));
+      }
+      if($('riskPair')&&insight.pair!==c.id)grid.append(metric(t('Correlation · {symbol} · 30D',
+        {symbol:byId(insight.pair).symbol.toUpperCase()}),scoreText(C.pairCorrelation(data,insight.pair,c.id))));
+      row.append(grid);
+      if(m.days<n)row.append(progressNote(m.days,n));
+      if(m.expansion)row.append(el('b','phase recovering','Volatility breakout'));
+      if(m.rank90>=95)row.append(el('b','phase leading','Top 5% turnover'));
+    }
+    box.append(row);
+  }
+}
+function journalLabel(kind){
+  for(const labels of [C.HISTORY,C.PATTERNS,C.ROTATIONS])if(Object.hasOwn(labels,kind))return t(labels[kind]);
+  const [side,period]=kind.split('-');
+  return t(side==='high'?'Above the mean':'Below the mean')+' · '+t(period.toUpperCase());
+}
+function renderJournal(box){
+  horizonButtons(box,[[1,'+24H'],[7,'+7D']]);
+  const data=historical();
+  if(!data){box.append(insightNote('Signal tracking unavailable'));return;}
+  box.append(insightNote(t('Full reference excluding BTC · Entries over 30 days · Tracking since {date}',{date:date(data.since)})));
+  const rows=data.journal.filter(r=>r.horizon===insight.journal).sort((a,b)=>b.n-a.n||b.pending-a.pending);
+  if(!rows.length){box.append(insightNote('No episodes recorded yet.'));return;}
+  box.append(insightNote('USD returns after each new episode. The market column is the median of matched peer medians. Samples can overlap.'));
+  if(!rows.some(r=>r.n))box.append(insightNote('No measured outcomes yet. Missing observations are counted separately.'));
+  for(const r of rows){
+    const row=el('section','result-row'),heading=el('div','insight-heading');
+    heading.append(el('h3','',journalLabel(r.kind)),el('b','',t('{n} measured',{n:r.n})));
+    row.append(heading,insightNote(t('{n} pending · {m} missed',{n:r.pending,m:r.missed})));
+    if(r.n){
+      const grid=el('div','metric-line');
+      grid.append(metric('Median return',pct(r.median)),metric('Market',pct(r.market)),metric('Beat BTC',rateText(100*r.wins/r.n)),
+        metric('Negative returns',rateText(100*r.losses/r.n)),metric('Worst return',pct(r.worst)));
+      row.append(grid);
+    }
+    box.append(row);
+  }
+}
+function renderInsight(){
+  const box=$('insightContent'),dialog=$('insightDialog'),scroll=dialog.scrollTop;
+  const focus=box.contains(document.activeElement)?document.activeElement.id:null;
+  $('insightTitle').textContent=t(insightLabels[insight.view]);box.replaceChildren();
+  if(insight.view==='rotation')renderRotations(box);
+  else if(insight.view==='risk')renderRisk(box);
+  else renderJournal(box);
+  dialog.scrollTop=scroll;if(focus)$(focus)?.focus({preventScroll:true});
+}

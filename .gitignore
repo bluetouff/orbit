@@ -23,6 +23,7 @@ web/logos/
 .coingecko-budget.lock
 collection.profile
 .orbit-health.json
+.orbit-indicators/
 test-results/
 .kraken-xstocks.json
 .kraken-xstocks.lock

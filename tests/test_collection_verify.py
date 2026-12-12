@@ -22,6 +22,20 @@ def snapshot(offset=0):
 
 
 class VerifyTests(unittest.TestCase):
+    def test_demo_requires_indicators_from_the_current_collection(self):
+        data = snapshot()
+        data['status']['coingecko_markets']['policy'] = 'demo-250-v1'
+        data['coins'].extend(dict(data['coins'][0], id=f'test-{i}') for i in range(19))
+        with self.assertRaisesRegex(verify.CollectionError, 'indicators'):
+            verify.inspect(data, NOW)
+        stamp = data['snapshot']
+        data['indicators'] = dict(version=1, asOf=stamp, observed=stamp, sample=stamp, since=stamp,
+                                  metrics={'bitcoin': {'days': 0, 'activityDays': 0}}, pairIds=[], pairs=[], journal=[])
+        verify.inspect(data, NOW)
+        data['indicators']['asOf'] = snapshot(-300)['snapshot']
+        with self.assertRaisesRegex(verify.CollectionError, 'indicators'):
+            verify.inspect(data, NOW)
+
     def test_recent_file_cannot_hide_failed_or_old_sources_or_tokens(self):
         verify.inspect(snapshot(), NOW)
         for change in ('failed', 'stale', 'unknown', 'future', 'token', 'old_source'):

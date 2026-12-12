@@ -594,9 +594,18 @@ def publish_crypto_first(markets, status, previous):
     source_status = {key: dict(prior_status.get(key) or {'ok': False})
                      for key in ('coingecko_global', 'lunarcrush', 'fred')}
     source_status['coingecko_markets'] = dict(status)
+    try:
+        import orbit_indicators
+        analysis = orbit_indicators.update(OUT_DIR, coins, status['fetched_at'], PROFILE == 'demo-250-v1')
+    except Exception as error:
+        # A local statistics failure must never interrupt the public quote feed.
+        sys.stderr.write(f'ORBIT_INDICATORS unavailable: {type(error).__name__}\n')
+        analysis = None
     publish_snapshot({'snapshot': utc_now(), 'count': len(coins), 'coins': coins,
                       'status': source_status, 'global': previous.get('global'),
+                      'indicators': analysis,
                       'macro': previous.get('macro'), 'social_enabled': bool(LUNAR_KEY)})
+    return analysis
 
 
 class MarketCoverageError(ValueError):
@@ -644,8 +653,11 @@ def build():
             retained_crypto = old_crypto
             markets_status = failed_status(prev_status.get('coingecko_markets') or {}, error, MARKETS_REFRESH_SEC, retained_crypto)
 
+    analysis = None
     if markets and markets_status.get('ok'):
-        publish_crypto_first(markets, markets_status, previous)
+        analysis = publish_crypto_first(markets, markets_status, previous)
+    elif markets_status.get('ok') and retained_crypto:
+        analysis = previous.get('indicators')
 
     # Optional context can update independently from crypto market failures.
     markets = [c for c in markets if isinstance(c, dict) and not is_removed_asset(c)]
@@ -739,6 +751,7 @@ def build():
     snapshot = {
         "snapshot": utc_now(),
         "count": len(coins),
+        "indicators": analysis,
         "global": glob,
         "macro": macro,
         "social_enabled": bool(LUNAR_KEY),

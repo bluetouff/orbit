@@ -104,6 +104,71 @@ def is_crypto(coin):
             and not re.search(r'\bxstocks?\b', str(coin.get('name', '')), re.I))
 
 
+def valid_indicators(data, market):
+    """Public v1 contains derived values only. Keep the legacy snapshot readable."""
+    if data is None:
+        return True
+    fields = {'version', 'asOf', 'since', 'observed', 'sample', 'metrics', 'pairIds', 'pairs', 'journal'}
+    if (not isinstance(data, dict) or set(data) != fields or type(data['version']) is not int
+            or data['version'] != 1 or data['asOf'] != market.get('fetched_at') or market.get('ok') is not True):
+        return False
+    try:
+        dates = [datetime.fromisoformat(data[k].replace('Z', '+00:00')) for k in ('since', 'observed', 'asOf')]
+        since, observed, fetched = dates
+        if (any(d.tzinfo is None for d in dates) or since > observed or
+                not -60 <= (fetched - observed).total_seconds() <= 600):
+            return False
+        if data['sample'] is not None:
+            sample = datetime.fromisoformat(data['sample'].replace('Z', '+00:00'))
+            if not since <= sample <= observed or (observed - sample).total_seconds() > 87000:
+                return False
+    except (TypeError, AttributeError, ValueError):
+        return False
+    metrics, ids, pairs = data['metrics'], data['pairIds'], data['pairs']
+    if (not isinstance(metrics, dict) or len(metrics) > 1000 or not isinstance(ids, list)
+            or len(ids) > 250 or any(not isinstance(k, str) or k not in metrics for k in ids)
+            or len(set(ids)) != len(ids) or not isinstance(pairs, list)
+            or len(pairs) != len(ids) * (len(ids)-1) // 2
+            or any(v is not None and not in_range(v, -1, 1) for v in pairs)):
+        return False
+    limits = {'rank90': (0, 100), 'vol7': (0, 100000), 'vol30': (0, 100000)}
+    for n in (30, 90):
+        limits.update({f'corr{n}': (-1, 1), f'beta{n}': (-math.inf, math.inf),
+                       f'drawdown{n}': (-100, 0), f'resist{n}': (0, 100), f'downDays{n}': (0, n)})
+    for key, row in metrics.items():
+        if not COIN_ID_RE.fullmatch(key) or not isinstance(row, dict):
+            return False
+        if any(type(row.get(k)) is not int or not 0 <= row[k] <= 90 for k in ('days', 'activityDays')):
+            return False
+        if 'expansion' in row and type(row['expansion']) is not bool:
+            return False
+        for k in set(row) - {'days', 'activityDays', 'expansion'}:
+            if k not in limits or (row[k] is not None and not in_range(row[k], *limits[k])):
+                return False
+    journal = data['journal']
+    if not isinstance(journal, list) or len(journal) > 38:
+        return False
+    kinds = {'volume', 'heavyRise', 'thinRise', 'busyFlat', 'heavyFall', 'leading', 'recovering',
+             'fading', 'lagging', 'expansion', 'intense'}
+    kinds.update(f'{side}-{tf}' for side in ('high', 'low') for tf in ('1h', '24h', '7d', '30d'))
+    seen = set()
+    counts = {'pending', 'missed', 'wins', 'losses', 'n'}
+    for row in journal:
+        if not isinstance(row, dict) or set(row) != counts | {'kind', 'horizon', 'median', 'market', 'worst'}:
+            return False
+        if (not isinstance(row['kind'], str) or row['kind'] not in kinds or type(row['horizon']) is not int
+                or row['horizon'] not in (1, 7) or (row['kind'], row['horizon']) in seen):
+            return False
+        seen.add((row['kind'], row['horizon']))
+        if any(type(row[k]) is not int or row[k] < 0 for k in counts) or max(row['wins'], row['losses']) > row['n']:
+            return False
+        for k in ('median', 'market', 'worst'):
+            valid = in_range(row[k], -100, 100000) if row['n'] else row[k] is None
+            if not valid:
+                return False
+    return True
+
+
 def main(path):
     with open(path, encoding="utf-8") as f:
         d = json.load(f)
@@ -122,6 +187,8 @@ def main(path):
         return fail("count does not match coins length")
     if any("xstock" in key.lower() for key in d.get("status", {})):
         return fail("retired source in status")
+    if not valid_indicators(d.get('indicators'), d.get('status', {}).get('coingecko_markets', {})):
+        return fail('invalid indicators')
     err = validate_global(d.get("global"))
     if err:
         return fail(err)

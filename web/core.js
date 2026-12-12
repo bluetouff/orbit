@@ -8,7 +8,10 @@
     '7d':'price_change_percentage_7d_in_currency', '30d':'price_change_percentage_30d_in_currency' };
   const ID = /^[a-z0-9][a-z0-9._-]{0,79}$/i;
   const MAX_FAV = 50, MIN_PEERS = 20;
-  const DEFAULTS = Object.freeze({tf:'24h',metric:'perf',filter:'all',signalsOpen:true,layout:'map',sort:'rank',reference:'all'});
+  const DEFAULTS = Object.freeze({tf:'24h',metric:'perf',filter:'all',signalsOpen:true,layout:'map',sort:'rank',reference:'all',base:'USD'});
+  const ROTATIONS = Object.freeze({leading:'Persistent strength',recovering:'Recovery',fading:'Losing ground',lagging:'Persistent weakness',neutral:'Near parity'});
+  const PATTERNS = Object.freeze({heavyRise:'High-activity rally',thinRise:'Low-activity rally',busyFlat:'High activity, flat price',heavyFall:'High-activity decline'});
+  const HISTORY = Object.freeze({volume:'Turnover anomaly',expansion:'Volatility breakout',intense:'Top 5% turnover'});
   // Partial, ID-based exclusions. Sources and review date are visible in the UI.
   // Do not infer a category from a symbol, price or absence from these lists.
   const REFERENCE_REVIEW = '2026-10-03';
@@ -68,9 +71,61 @@
       if (value!==null) macro[key]={value,change:num(m.change),date:/^\d{4}-\d{2}-\d{2}$/.test(m.date)?m.date:null};
     }
     const g=d.global;
-    return {coins,status,macro,snapshot:time(d.snapshot)!==null?d.snapshot:null,
+    return {coins,status,macro,indicators:normalizeIndicators(d.indicators,status.coingecko_markets),snapshot:time(d.snapshot)!==null?d.snapshot:null,
       global:{cap:num(g?.total_market_cap?.usd,0),change:num(g?.market_cap_change_percentage_24h_usd,-100,100),
         btc:num(g?.market_cap_percentage?.btc,0,100)}};
+  }
+  function normalizeIndicators(data,source){
+    if(data?.version!==1||!source?.ok||data.asOf!==source.fetched_at)return null;
+    const since=time(data.since),observed=time(data.observed),sample=time(data.sample),at=time(data.asOf);
+    if([since,observed,at].includes(null)||since>observed||at-observed < -60000||at-observed>600000)return null;
+    if(data.sample!==null&&(sample===null||sample<since||sample>observed||observed-sample>87000000))return null;
+    const metrics=new Map(),index=new Map(),pairs=[],journal=[];
+    const read=(value,lo,hi)=>typeof value==='number'?num(value,lo,hi):null;
+    const count=(value,max=90)=>Number.isInteger(value)&&value>=0&&value<=max;
+    if(!data.metrics||typeof data.metrics!=='object'||Array.isArray(data.metrics)||Object.keys(data.metrics).length>1000)return null;
+    for(const [id,m] of Object.entries(data.metrics)){
+      if(sample===null||!ID.test(id)||!count(m?.days)||!count(m.activityDays))continue;
+      const row={days:m.days,activityDays:m.activityDays,rank90:m.activityDays===90?read(m.rank90,0,100):null,
+        expansion:m.days>=31&&typeof m.expansion==='boolean'?m.expansion:null};
+      for(const n of [7,30])if(m.days>=n)row['vol'+n]=read(m['vol'+n],0,100000);
+      for(const n of [30,90]){
+        if(m.days<n)continue;
+        row['corr'+n]=read(m['corr'+n],-1,1);
+        row['beta'+n]=read(m['beta'+n]);
+        row['drawdown'+n]=read(m['drawdown'+n],-100,0);
+        if(count(m['downDays'+n],n)){
+          row['downDays'+n]=m['downDays'+n];
+          if(m['downDays'+n]>=5)row['resist'+n]=read(m['resist'+n],0,100);
+        }
+      }
+      metrics.set(id,row);
+    }
+    const ids=data.pairIds;
+    if(Array.isArray(ids)&&ids.length<=250&&new Set(ids).size===ids.length&&ids.every(id=>metrics.get(id)?.days>=30)
+       &&Array.isArray(data.pairs)&&data.pairs.length===ids.length*(ids.length-1)/2){
+      ids.forEach((id,i)=>index.set(id,i));
+      for(const v of data.pairs)pairs.push(read(v,-1,1));
+    }
+    const seen=new Set();
+    if(Array.isArray(data.journal))for(const r of data.journal.slice(0,38)){
+      if(typeof r?.kind!=='string'||![1,7].includes(r.horizon)||seen.has(r.kind+r.horizon))continue;
+      if(!Object.hasOwn(HISTORY,r.kind)&&!Object.hasOwn(PATTERNS,r.kind)&&!(Object.hasOwn(ROTATIONS,r.kind)&&r.kind!=='neutral')
+        &&!/^(high|low)-(1h|24h|7d|30d)$/.test(r.kind))continue;
+      if(!['n','pending','missed','wins','losses'].every(k=>count(r[k],Number.MAX_SAFE_INTEGER))||Math.max(r.wins,r.losses)>r.n)continue;
+      const {kind,horizon,n,pending,missed,wins,losses}=r;
+      const median=read(r.median,-100,100000),market=read(r.market,-100,100000),worst=read(r.worst,-100,100000);
+      if(n&&([median,market,worst].includes(null)||worst>median))continue;
+      seen.add(kind+horizon);
+      journal.push({kind,horizon,n,pending,missed,wins,losses,median:n?median:null,market:n?market:null,worst:n?worst:null});
+    }
+    return {metrics,index,pairs,journal,sample:data.sample,observed:data.observed,since:data.since};
+  }
+  function pairCorrelation(data,a,b){
+    const left=data?.index.get(a),right=data?.index.get(b);
+    if(left==null||right==null||left===right)return null;
+    const i=Math.max(left,right);
+    return data.pairs[i*(i-1)/2+Math.min(left,right)]??null;
   }
   function sourceState(snapshot,key,now=Date.now()) {
     const s=snapshot?.status?.[key];
@@ -123,6 +178,37 @@
     }
     return result;
   }
+  function rotation(c,btc,current,now,maximum){
+    if(c.id==='bitcoin')return null;
+    const day=relativeBitcoin(c,btc,TF['24h'],current,now,maximum,true).value;
+    const week=relativeBitcoin(c,btc,TF['7d'],current,now,maximum,true).value;
+    if(day==null||week==null||day<=-100||week<=-100)return null;
+    const first=100*((100+week)/(100+day)-1);
+    const phase=Math.min(Math.abs(first),Math.abs(day))<=.5+1e-10?'neutral':
+      day>0?(first>0?'leading':'recovering'):(first>0?'fading':'lagging');
+    return {first,day,week,phase};
+  }
+  function activityPattern(move,priceZ,activityZ){
+    if(![move,priceZ,activityZ].every(Number.isFinite))return null;
+    if(move>.5&&priceZ>=1.5){
+      if(activityZ>=1)return 'heavyRise';
+      if(activityZ<=-.5)return 'thinRise';
+    }
+    if(move<-.5&&priceZ<=-1.5&&activityZ>=1)return 'heavyFall';
+    if(Math.abs(move)<=.5&&activityZ>2)return 'busyFlat';
+    return null;
+  }
+  function breadth(coins,analysis,base){
+    const peers=coins.filter(c=>c.id!=='bitcoin'&&(analysis.reference!=='screened'||!referenceGroup(c.id)));
+    let up=0,n=0;
+    for(const c of peers){
+      const r=analysis.byId.get(c.id);
+      if(!analysis.current||!r?.relativeBTC.dated||!Number.isFinite(r.relativeBTC.value))continue;
+      n++;
+      if((base==='BTC'?r.relativeBTC.value:c[TF[analysis.tf]])>0)up++;
+    }
+    return {n,up,total:peers.length};
+  }
   function analyze(snapshot,tf='24h',now=Date.now(),reference='all') {
     reference=reference==='screened'?'screened':'all';
     if(!Object.hasOwn(TF,tf)) tf='24h';
@@ -151,6 +237,7 @@
         observation:observation(c,now,maximum),relativeBTC:isXstock(c)?{value:null,reason:'xStocks are outside the crypto reference',dated:false}:relativeBitcoin(c,btc,key,current,now,maximum,demo),medianGap:null};
       byId.set(c.id,result);
       if(isXstock(c)) {result.reason='xStocks are outside the crypto reference';continue;}
+      result.rotation=rotation(c,btc,current,now,maximum);
       if(reference==='screened'&&referenceGroup(c.id)) {result.reason='Excluded from this statistical reference';continue;}
       if(!current) {result.reason='Market data is not current';continue;}
       if(!observed(c)) {result.reason=result.observation==='invalid'?'Asset observation time is invalid':'Asset price is stale';continue;}
@@ -159,16 +246,16 @@
       result.available=true;
       result.medianGap=c[key]-market.median;
       result.priceZ=price.sd>0?(c[key]-price.mean)/price.sd:0;
-      if(Math.abs(result.priceZ)>2) result.events.push({kind:'price',label:result.priceZ>0?'Unusual rise':'Unusual decline',score:Math.abs(result.priceZ)});
+      if(Math.abs(result.priceZ)>2) result.events.push({kind:'price',label:result.priceZ>0?'Above the mean':'Below the mean',score:Math.abs(result.priceZ)});
       // Turnover is a 24h observation. Never compare it with a 1h/7d/30d return.
       const a=turnover(c);
       if(tf==='24h'&&a!==null&&activity.n>=MIN_PEERS&&activity.sd>0&&price.sd>0) {
         result.activityZ=(a-activity.mean)/activity.sd;
         if(result.activityZ>2) result.events.push({kind:'activity',label:'Unusual turnover',score:result.activityZ});
-        const spread=result.priceZ-result.activityZ;
-        if(Math.abs(spread)>1.2) {
-          result.divergence=spread;
-          result.events.push({kind:'divergence',label:spread>0?'Price stronger than activity':'Activity stronger than price',score:Math.abs(spread)});
+        const pattern=activityPattern(c[key],result.priceZ,result.activityZ);
+        if(pattern) {
+          result.divergence=result.priceZ-result.activityZ;
+          result.events.push({kind:'divergence',pattern,label:PATTERNS[pattern],score:Math.max(Math.abs(result.priceZ),Math.abs(result.activityZ))});
         }
       }
       result.score=Math.max(0,...result.events.map(e=>e.score));
@@ -179,17 +266,24 @@
     const s={...DEFAULTS};
     if(!value||typeof value!=='object') return s;
     if(Object.hasOwn(TF,value.tf)) s.tf=value.tf;
+    if(value.base==='BTC')s.base='BTC';
     if(['perf','market_cap','total_volume'].includes(value.metric)) s.metric=value.metric;
-    if(['all','divergence','anomaly','gainers','losers'].includes(value.filter)) s.filter=value.filter;
+    if(typeof value.filter==='string'&&(['all','divergence','anomaly','gainers','losers'].includes(value.filter)||Object.hasOwn(ROTATIONS,value.filter)||Object.hasOwn(PATTERNS,value.filter)))s.filter=value.filter;
     if(typeof value.signalsOpen==='boolean') s.signalsOpen=value.signalsOpen;
     if(['map','list'].includes(value.layout)) s.layout=value.layout;
     if(['rank','name','performance','market_cap','total_volume','signals'].includes(value.sort)) s.sort=value.sort;
     if(['all','screened'].includes(value.reference)) s.reference=value.reference;
-    if(s.tf!=='24h'&&s.filter==='divergence') s.filter='all';
+    if(s.tf!=='24h'&&(s.filter==='divergence'||Object.hasOwn(PATTERNS,s.filter))) s.filter='all';
     return s;
   }
-  function sortedCoins(coins,sort,analysis,tf,usable,language='en') {
-    const value=c=>!usable(c)?null:sort==='performance'?c[TF[tf]]:sort==='signals'?(analysis?.byId.get(c.id)?.available?analysis.byId.get(c.id).score:null):c[sort];
+  function sortedCoins(coins,sort,analysis,tf,usable,language='en',base='USD') {
+    const value=c=>{
+      if(!usable(c))return null;
+      const row=analysis?.byId.get(c.id);
+      if(sort==='performance')return base==='BTC'?(row?.relativeBTC.dated?row.relativeBTC.value:null):c[TF[tf]];
+      if(sort==='signals')return row?.available?row.score:null;
+      return c[sort];
+    };
     return [...coins].sort((a,b)=>{
       if(sort==='name')return a.name.localeCompare(b.name,language)||a.id.localeCompare(b.id);
       if(sort==='rank')return (a.market_cap_rank??Infinity)-(b.market_cap_rank??Infinity)||a.id.localeCompare(b.id);
@@ -236,5 +330,5 @@
     const logo=hasLogo?Math.max(0,Math.min(iw*.53,ih-font-gap,ih*.58)):0;
     return {pad,font:hasLogo?font:Math.min(iw/6.5,ih*.45),logo,gap};
   }
-  return {TF,ID,MAX_FAV,MIN_PEERS,DEFAULTS,REFERENCE_REVIEW,REFERENCE_SOURCES,referenceGroup,sortedCoins,text,num,time,isXstock,assetSource,quoteState,normalizeSnapshot,sourceState,stats,analyze,settings,importWatchlist,mergeWatchlist,squarify,tileContent};
+  return {TF,ID,MAX_FAV,MIN_PEERS,DEFAULTS,ROTATIONS,PATTERNS,HISTORY,breadth,activityPattern,pairCorrelation,REFERENCE_REVIEW,REFERENCE_SOURCES,referenceGroup,sortedCoins,text,num,time,isXstock,assetSource,quoteState,normalizeSnapshot,sourceState,stats,analyze,settings,importWatchlist,mergeWatchlist,squarify,tileContent};
 });

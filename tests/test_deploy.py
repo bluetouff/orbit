@@ -42,6 +42,8 @@ class DeployTests(unittest.TestCase):
         assets, pages = d.payload(d.REPO / 'web', REV)
         self.assertIn('core.js', assets)
         self.assertIn('i18n.js', assets)
+        self.assertIn('insights.js', assets)
+        self.assertIn(f'/releases/{REV}/insights.js', pages['index.html'].decode())
         self.assertNotIn('data.json', assets)
         self.assertTrue(all(not n.startswith('logos/') for n in assets))
         for name, body in pages.items():

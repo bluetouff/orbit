@@ -21,7 +21,9 @@ import deploy_front as front
 INSTALL = Path('/opt/orbit')
 SNAPSHOT = Path('/var/lib/orbit/orbit.json')
 ENV_FILE = Path('/etc/orbit/orbit.env')
-FILES = {'build_snapshot.py': 'build_snapshot.py', 'orbit_health.py': 'orbit_health.py', 'validate_snapshot.py': 'scripts/validate_snapshot.py', 'collect_xstocks.py': None, 'collection.profile': None}
+FILES = {'build_snapshot.py': 'build_snapshot.py', 'orbit_health.py': 'orbit_health.py',
+         'orbit_indicators.py': 'orbit_indicators.py', 'validate_snapshot.py': 'scripts/validate_snapshot.py',
+         'collect_xstocks.py': None, 'collection.profile': None}
 DEMO_PROFILE = b'demo-250-v1\n'
 UNIT_DIR = Path('/etc/systemd/system')
 KRAKEN_SERVICE = 'orbit-xstocks.service'
@@ -197,10 +199,13 @@ def save_record(backup, record):
 
 def check_restore(backup, record):
     check_kraken_restore(backup, record)
-    if set(record['files']) not in (set(FILES), set(FILES) - {'collection.profile'}, set(FILES) - {'orbit_health.py'}, set(FILES) - {'orbit_health.py', 'collection.profile'}, {'build_snapshot.py', 'validate_snapshot.py'}):
-        raise ValueError('Unexpected collector rollback manifest')
     if 'collection.profile' not in record['files'] and read_installed('collection.profile') is not None:
         raise ValueError('Use the profile activation backup before rolling back an older release')
+    legacy = set(FILES) - {'orbit_indicators.py'}
+    if set(record['files']) not in (set(FILES), legacy, legacy - {'collection.profile'}, legacy - {'orbit_health.py'}, legacy - {'orbit_health.py', 'collection.profile'}, {'build_snapshot.py', 'validate_snapshot.py'}):
+        raise ValueError('Unexpected collector rollback manifest')
+    if 'orbit_indicators.py' not in record['files'] and read_installed('orbit_indicators.py') is not None:
+        raise ValueError('Restore the indicators release before an older backup')
     for name, hashes in record['files'].items():
         if front.body_hash(read_installed(name)) not in (hashes['old'], hashes['new']):
             raise ValueError('Newer or modified collector exists; refusing rollback')
@@ -306,6 +311,13 @@ def validate_collected(started, require_new=False):
             raise CollectionNotReady('Demo profile was not applied')
         if status.get('policy') == 'demo-250-v1' and not demo_quotes_current(data, time.time()):
             raise CollectionNotReady('Insufficient current dated crypto prices; rolling back')
+        if status.get('policy') == 'demo-250-v1':
+            if (data.get('indicators') or {}).get('version') != 1:
+                raise CollectionNotReady('No synchronized indicator snapshot; rolling back')
+            # The timer is paused. Verify the public file before switching entry pages.
+            if front.public('/data.json')[0] != SNAPSHOT.read_bytes():
+                raise CollectionNotReady('Public indicator snapshot differs from the collector output')
+            print('Public indicators verified against the new collection.')
     from validate_snapshot import is_crypto
     if not data['coins'] or any(not is_crypto(c) for c in data['coins']):
         raise ValueError('Expected exclusively crypto assets')

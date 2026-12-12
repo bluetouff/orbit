@@ -15,6 +15,7 @@ no client-side secret, self-hosted logos.**
 
 ```text
 build_snapshot.py            builder (stdlib only): APIs -> /var/lib/orbit/orbit.json + logos
+orbit_indicators.py          private daily statistics and tracked signal outcomes
 env.example                  template for /etc/orbit/orbit.env
 web/
   index.html                 page shell (external assets, strict CSP, no inline JS)
@@ -115,7 +116,7 @@ adds that context without changing the crypto collection or price timestamps.
   language is used initially; explicit choices use `orbit.locale.v1` locally.
 - Tiles show logos and returns, scaled from each tile's dimensions. Areas follow
   performance by default, or market cap / volume. Selection order stays stable.
-- The Signals panel lists anomalies and divergences. Each entry opens its inputs,
+- The Signals panel lists anomalies and directional price/activity patterns. Each entry opens its inputs,
   threshold, reference size, source, collection time and methodology.
   Crypto asset dialogs open on signed signal gauges; market history and social context
   remain in a separate keyboard-accessible tab. Existing anomaly thresholds
@@ -136,8 +137,17 @@ adds that context without changing the crypto collection or price timestamps.
   not just the visible watchlist. At least 20 valid observations are required.
 - Price anomalies use absolute population z-scores above 2. Activity anomalies
   use z-scores above 2 for `log10(1 + 1000 * 24h volume / market cap)`.
-  Divergences use an absolute price/activity z-score gap above 1.2, in 24H only.
-  These heuristics compare assets cross-sectionally, not against their history.
+  The 24H patterns combine return direction, magnitude and turnover. The signed
+  score gap remains available for context. See the [method](web/docs/en/index.html#docs-method).
+- Switch map and list performance between USD and BTC. Breadth excludes BTC
+  and uses a common synchronized universe before display filters. A rotation
+  compares disjoint BTC-relative periods (first six days and final 24 hours)
+  with a ±0.5% neutral band on either interval.
+- Daily statistics include 7/30-day volatility, volatility breakouts and a
+  90-day turnover percentile. Risk uses 30/90-day BTC beta and correlation,
+  maximum drawdown, downside resilience and 30-day pair correlations. The
+  browser selects watchlist pairs from a shared triangular matrix of up to
+  250 eligible assets. Gaps interrupt the required consecutive periods.
 - Prices, returns, performance colors and signals are suppressed when market
   collection fails or its age is unknown. The Demo profile allows 7 minutes
   for collection (5-minute cadence plus scheduling tolerance), and requires
@@ -149,9 +159,11 @@ adds that context without changing the crypto collection or price timestamps.
   FRED observation dates are separate from collection times.
 - Display preferences use `orbit.settings.v2`. JSON import/export stays local;
   imports are bounded to 16 KB / 50 coins and require merge or replace confirmation.
-- No signal history, visitor identifier or analytics is stored. Calculations
-  use only the current snapshot in memory; local storage remains limited to
-  favorites, display settings and language. No cookies are introduced.
+- A private rolling SQLite store tracks new episodes on the full reference,
+  excluding BTC as an evaluated asset. Aggregate results compare 24H and 7D
+  outcomes with BTC and same-period peers. Pending and missed outcomes remain
+  separate. No visitor identifier or watchlist enters this store. Local storage
+  remains limited to favorites, display settings and language.
 - Asset buttons support keyboard focus, arrow navigation, Enter and native
   dialog dismissal. The UI respects zoom and does not run continuous animation.
 

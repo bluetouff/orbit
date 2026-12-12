@@ -46,12 +46,14 @@ sudo install -d -o orbit -g orbit -m 755 /var/lib/orbit /var/lib/orbit/logos
 sudo install -d -m 755 /opt/orbit
 sudo install -o root -g root -m 0755 build_snapshot.py /opt/orbit/
 sudo install -o root -g root -m 0644 orbit_health.py /opt/orbit/
+sudo install -o root -g root -m 0644 orbit_indicators.py /opt/orbit/
 sudo install -o root -g root -m 0755 scripts/validate_snapshot.py /opt/orbit/validate_snapshot.py
 
 sudo install -d -m 755 /var/www/html/orbit
 sudo install -o root -g root -m 0644 web/index.html /var/www/html/orbit/index.html
 sudo install -o root -g root -m 0644 web/app.css    /var/www/html/orbit/app.css
 sudo install -o root -g root -m 0644 web/core.js    /var/www/html/orbit/core.js
+sudo install -o root -g root -m 0644 web/insights.js /var/www/html/orbit/insights.js
 sudo install -o root -g root -m 0644 web/i18n.js    /var/www/html/orbit/i18n.js
 sudo install -o root -g root -m 0644 web/app.js     /var/www/html/orbit/app.js
 sudo install -d -m 755 /var/www/html/orbit/icons
@@ -283,6 +285,23 @@ The administrator enters sudo personally. The first command is read-only. It
 checks the existing `/opt/orbit` collector, service user and hardening, active
 timer, exact Git revision, public pages, CSP and market snapshot. A mismatch
 blocks activation instead of rewriting the host configuration.
+
+The collector uses Python's standard SQLite module. The service creates
+`.orbit-indicators/v1.sqlite3` under its existing output directory (directory
+0700, database 0600). Keep this private state off the web and out of release
+archives, protect the volume and backups with encryption at rest and observe
+the [CoinGecko API terms](https://www.coingecko.com/en/api_terms), including
+purging stored data on termination. New collections expire entry prices
+after seven days, event statistics after 30 days and daily changes/turnover
+after 90 days plus the current sample. The current daily anchor is retained
+for calculating the next change. No extra API calls or backfill are used.
+
+The Demo postflight requires a versioned indicator block matched to the
+market fetch. On subsequent local statistics failures the collector logs
+`ORBIT_INDICATORS unavailable` and continues publishing quotes. Check the
+private directory permissions, free space and SQLite availability. Do not
+replay old data or change timestamps. A rollback restores the previous modules
+and leaves this private versioned store outside the release.
 
 Activation takes the shared deployment lock and checks output paths without
 printing credentials. It saves the collector, validator and any legacy Kraken

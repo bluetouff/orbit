@@ -30,7 +30,7 @@ async function main(){
       }
     }
     await page.locator('#homeFaq summary').first().click();
-    assert.match(await page.locator('#homeFaq details[open]').textContent(),/1,2/);
+    assert.match(await page.locator('#homeFaq details[open]').textContent(),/achats nets/);
     await page.locator('#buildWatchlist').click();await page.locator('#welcomeSearch').fill('Bitcoin');
     await page.getByRole('button',{name:'Ajouter Bitcoin',exact:true}).click();await page.locator('#finishWelcome').click();
     await page.reload();await page.waitForSelector('.tile-hit');

@@ -237,10 +237,16 @@ class ReleaseTests(unittest.TestCase):
         now = dt.datetime.now(dt.timezone.utc)
         coins = [{'id': 'bitcoin' if i == 0 else f'asset-{i}', 'last_updated': now.isoformat()} for i in range(20)]
         data = {'snapshot': now.isoformat(), 'coins': coins, 'status': {'coingecko_markets': {'ok': True, 'fetched_at': now.isoformat(), 'policy': 'demo-250-v1'}}}
-        def check(start):
+        def check(start, served=None):
             release.SNAPSHOT.write_text(json.dumps(data))
-            with patch.object(release.subprocess, 'run', return_value=argparse.Namespace(returncode=0)):
+            with patch.object(release.subprocess, 'run', return_value=argparse.Namespace(returncode=0)), \
+                    patch.object(release.front, 'public', return_value=(served or release.SNAPSHOT.read_bytes(), {})):
                 release.validate_collected(start, require_new=True)
+        with self.assertRaisesRegex(release.CollectionNotReady, 'indicator snapshot'):
+            check(now.timestamp() - 1)
+        data['indicators'] = {'version': 1}
+        with self.assertRaisesRegex(release.CollectionNotReady, 'Public indicator snapshot differs'):
+            check(now.timestamp() - 1, b'{}')
         check(now.timestamp() - 1)
         data['status']['coingecko_markets']['fetched_at'] = (now-dt.timedelta(seconds=10)).isoformat()
         with self.assertRaisesRegex(release.CollectionNotReady, 'unavailable or stale'): check(now.timestamp() - 1)
