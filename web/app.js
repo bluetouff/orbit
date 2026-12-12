@@ -98,14 +98,10 @@ function renderSelection(){
   $('welcomeCount').textContent=t('{n} of 50 selected',{n:state.selected.size});$('manageCount').textContent=t('{n} / 50 selected',{n:state.selected.size});
   $('finishWelcome').disabled=state.selected.size===0;
 }
-function hasSocial(c){
-  return [c.galaxy_score,c.sentiment,c.social_dominance].some(Number.isFinite);
-}
-function providerError(status,key){
+function providerError(status){
   const code=status?.http_status;
   if(code===429)return t('Provider rate limit reached (HTTP 429)');
   if(code===401)return t('Authentication refused (HTTP 401)');
-  if(code===402&&key==='lunarcrush')return t('Social feed paused by provider (HTTP 402)');
   if(code===403)return t('Provider access refused (HTTP {code})',{code});
   return code?t('Provider error (HTTP {code})',{code}):null;
 }
@@ -120,12 +116,12 @@ function renderSources(){
   if(global?.cap!=null)summary.append(el('span','',t('Crypto {value}',{value:big(global.cap)})));
   if(global?.btc!=null)summary.append(el('span','',t('BTC dominance {value}%',{value:decimal(global.btc,1)})));
   const box=$('sourceStatus');box.replaceChildren();
-  for(const [key,name] of [['coingecko_markets','CoinGecko · Crypto'],['lunarcrush','LunarCrush'],['fred','FRED']]){
+  for(const [key,name] of [['coingecko_markets','CoinGecko · Crypto'],['alternative_me','Alternative.me · BTC'],['coingecko_votes','CoinGecko · Votes'],['fred','FRED']]){
     const s=C.sourceState(state.snapshot,key),row=el('div','source-row'),heading=el('div','source-heading');
     heading.append(el('b','',name),el('span','source-state '+s.kind,s.kind==='current'?'Collection current':s.kind));
     row.append(heading,el('span','source-time',s.stamp?t('Collected {age}',{age:age(s.age)}):'Collection time unavailable'));
     row.title=t('Collected {date}',{date:date(s.stamp)});
-    const status=state.snapshot?.status?.[key],error=providerError(status,key);
+    const status=state.snapshot?.status?.[key],error=providerError(status);
     if(key==='coingecko_markets'&&status?.policy==='demo-250-v1')row.append(el('span','source-observation','Collection every 5 min · up to 250 cryptos'));
     if(!s.usable&&status?.error==='CoinGeckoBudgetExceeded')row.append(el('span','source-observation','Monthly collection budget reached'));
     if(!s.usable&&error)row.append(el('span','source-observation',error));
@@ -136,9 +132,10 @@ function renderSources(){
       const m=state.snapshot?.macro;
       for(const [k,label] of [['us10y','10Y'],['usd','Broad USD']])if(m?.[k])row.append(el('span','source-observation',t(label)+' '+m[k].value+(k==='us10y'?'%':'')+' · '+t('observed')+' '+(m[k].date||t('unknown'))));
     }
-    if(key==='lunarcrush'){
-      const n=coins().filter(hasSocial).length;
-      row.append(el('span','source-observation',s.usable?t('{n} assets covered · context only',{n}):'Price and volume signals use CoinGecko.'));
+    if(key==='coingecko_votes'){
+      const n=Object.keys(C.VOTE_ASSETS).filter(id=>C.currentVote(state.snapshot,id)).length;
+      row.append(el('span','source-observation',t('{n}/5 daily vote readings',{n})));
+      if(status?.error==='VoteBudgetReserved')row.append(el('span','source-observation','Votes paused to preserve the price feed.'));
     }
     box.append(row);
   }
@@ -406,19 +403,8 @@ function renderAsset(){
   market.append(el('p','detail-date',(c.last_updated?t('Price observed {date}',{date:date(c.last_updated)}):t('Price observation time unavailable'))+t(' · snapshot collected {date}',{date:date(C.sourceState(state.snapshot,'coingecko_markets').stamp)})));
   if(live&&c.spark.length>1){const chart=el('canvas','spark');chart.setAttribute('role','img');chart.setAttribute('aria-label',t('7-day price history'));market.append(chart,el('p','detail-date','7-day price history · CoinGecko'));}
   const performance=el('div','detail-grid');for(const tf of Object.keys(C.TF))performance.append(metric(tf.toUpperCase(),pct(currentReturn(c,tf))));market.append(performance);
-  const social=C.sourceState(state.snapshot,'lunarcrush');
-  market.append(el('h3','detail-subtitle','Social context'));
-  if(social.usable&&hasSocial(c)){
-    const scores=el('div','metric-line');
-    if(c.galaxy_score!==null)scores.append(metric('Galaxy Score',decimal(c.galaxy_score,1)+'/100'));
-    if(c.sentiment!==null)scores.append(metric('Sentiment',decimal(c.sentiment,2)+'%'));
-    if(c.social_dominance!==null)scores.append(metric('Social dominance',decimal(c.social_dominance,4)+'%'));
-    market.append(scores,el('p','muted',t('LunarCrush · {date} · Indicative symbol match',{date:date(social.stamp)})));
-  }else{
-    const error=providerError(state.snapshot?.status?.lunarcrush,'lunarcrush');
-    market.append(el('p','muted',social.usable?'No unambiguous LunarCrush match for this asset.':
-      'LunarCrush · '+(error||t(social.kind))+' · '+t('Price and volume signals use CoinGecko.')));
-  }
+  if(c.id==='bitcoin')renderBitcoinIndex(market);
+  if(Object.hasOwn(C.VOTE_ASSETS,c.id))renderVotes(market,c.id);
   const metrics=el('div','detail-grid');metrics.append(metric('Market cap',big(live?c.market_cap:null)),metric('24H volume',big(live?c.total_volume:null)),metric('All-time high',price(live?c.ath:null)),metric('Circulating supply',!live||c.circulating_supply==null?'Unavailable':new Intl.NumberFormat(locale(),{notation:'compact'}).format(c.circulating_supply)));market.append(metrics);
   const link=el('a','external-link','View on CoinGecko');link.id='assetExternalLink';link.href='https://www.coingecko.com/en/coins/'+encodeURIComponent(c.id);link.target='_blank';link.rel='noopener noreferrer';link.append(icon('external-link'));market.append(link);
   selectAssetTab(state.assetTab);$('assetDialog').scrollTop=scrollTop;

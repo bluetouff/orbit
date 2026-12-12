@@ -1,7 +1,7 @@
 'use strict';
 // Deferred alongside app.js. All watchlist operations stay in the current document.
 const insight={view:'rotation',risk:30,journal:1,pair:null};
-const insightLabels={rotation:'BTC rotations · 7D',risk:'Watchlist risk',journal:'Signal results'};
+const insightLabels={rotation:'BTC rotations · 7D',risk:'Watchlist risk',journal:'Signal results',sentiment:'Market sentiment'};
 
 function wireInsights(){
   document.querySelectorAll('[data-base]').forEach(b=>b.addEventListener('click',()=>changeSetting('base',b.dataset.base)));
@@ -271,12 +271,57 @@ function renderJournal(box){
     box.append(row);
   }
 }
+function contextHeading(box,title,provider,url){
+  const heading=el('div','insight-heading sentiment-heading'),link=el('a','',provider,false);
+  link.href=url;link.target='_blank';link.rel='noopener noreferrer';
+  heading.append(el('h3','',title),link);box.append(heading);
+}
+function renderBitcoinIndex(box){
+  const wrap=el('section','sentiment-index');
+  box.append(wrap);
+  contextHeading(wrap,'Bitcoin · Fear & Greed','Alternative.me','https://alternative.me/crypto/fear-and-greed-index/');
+  const source=C.sourceState(state.snapshot,'alternative_me');
+  if(!source.usable){
+    wrap.append(insightNote(providerError(state.snapshot?.status?.alternative_me)||t('Daily index unavailable')));
+    return;
+  }
+  const index=state.snapshot.fear,grid=el('div','metric-line');
+  const points=n=>n===null?t('Unavailable'):(n>0?'+':'')+n+' pts';
+  grid.append(metric(index.label,index.value+'/100'),metric('7D change',points(index.week)),metric('30D change',points(index.month)));
+  wrap.append(grid,insightNote(t('Observed {date} · Daily composite including volatility and trading activity.',{date:date(index.observed_at)})));
+}
+function renderVotes(box,only){
+  const wrap=el('section','sentiment-votes');
+  box.append(wrap);
+  contextHeading(wrap,'Community votes','Data provided by CoinGecko','https://www.coingecko.com/en/api');
+  wrap.append(insightNote('One reading per day. Voter counts and individual vote times are unavailable.'));
+  const status=state.snapshot?.status?.coingecko_votes;
+  if(status?.error==='VoteBudgetReserved')wrap.append(insightNote('Votes paused to preserve the price feed.'));
+  for(const [id,symbol] of Object.entries(C.VOTE_ASSETS)){
+    if(only&&only!==id)continue;
+    const row=el('div','vote-row'),vote=C.currentVote(state.snapshot,id);
+    const heading=el('div','insight-heading');
+    heading.append(el('strong','',symbol,false),el('span','',vote?t('Collected {date}',{date:date(vote.fetched_at)}):providerError(status)||t('Unavailable')));
+    row.append(heading);
+    if(vote){
+      const bar=el('div','vote-bar'),up=el('span');
+      bar.setAttribute('aria-hidden','true');
+      up.style.width=vote.up+'%';bar.append(up);
+      const values=el('div','vote-values');
+      values.append(el('span','up',t('Positive {value}%',{value:decimal(vote.up)})),el('span','down',t('Negative {value}%',{value:decimal(vote.down)})));
+      row.append(bar,values);
+    }
+    wrap.append(row);
+  }
+  if(!only)wrap.append(insightNote('These readings do not affect market signals.'));
+}
 function renderInsight(){
   const box=$('insightContent'),dialog=$('insightDialog'),scroll=dialog.scrollTop;
   const focus=box.contains(document.activeElement)?document.activeElement.id:null;
   $('insightTitle').textContent=t(insightLabels[insight.view]);box.replaceChildren();
   if(insight.view==='rotation')renderRotations(box);
   else if(insight.view==='risk')renderRisk(box);
+  else if(insight.view==='sentiment'){renderBitcoinIndex(box);renderVotes(box);}
   else renderJournal(box);
   dialog.scrollTop=scroll;if(focus)$(focus)?.focus({preventScroll:true});
 }

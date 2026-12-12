@@ -2,8 +2,9 @@
 """
 Orbit snapshot builder — l0g.fr style.
 
-Run by a hardened systemd timer. Fetches CoinGecko (markets + global), and
-optionally LunarCrush (social) and FRED (macro), server-side, then writes a
+Run by a hardened systemd timer. Collects CoinGecko markets, global data
+and community votes, the Alternative.me Bitcoin index and optional FRED series.
+All provider calls are server-side. The builder writes a
 single static `orbit.json` plus locally-cached coin logos. The browser only
 ever reads same-origin static files: no third-party calls, no API key client-side.
 
@@ -11,7 +12,6 @@ Stdlib only (urllib/json/ssl) — no pip. Hardened: https-only, host allowlist
 for logos, per-response size cap, timeouts, atomic writes.
 """
 import calendar, datetime, json, math, os, re, ssl, sys, time, urllib.request, urllib.parse, urllib.error
-from collections import Counter
 from email.utils import parsedate_to_datetime
 import tempfile
 import fcntl
@@ -62,7 +62,8 @@ LOGO_MAX   = env_int("ORBIT_LOGO_MAX", TOP, 0, TOP)           # cap logo univers
 LOGO_FETCH_PER_RUN = env_int("ORBIT_LOGO_FETCH_PER_RUN", 60, 0, 250)
 GLOBAL_REFRESH_SEC = env_int("ORBIT_GLOBAL_REFRESH_SEC", 120, 30, 3600)
 MARKETS_REFRESH_SEC = env_int("ORBIT_MARKETS_REFRESH_SEC", 60, 60, 180)
-SOCIAL_REFRESH_SEC = env_int("ORBIT_SOCIAL_REFRESH_SEC", 900, 60, 86400)
+DAY = 86400
+VOTE_IDS = ("bitcoin", "ethereum", "solana", "chainlink", "bittensor")
 MACRO_REFRESH_SEC  = env_int("ORBIT_MACRO_REFRESH_SEC", 3600, 300, 86400)
 TIMEOUT    = env_float("ORBIT_TIMEOUT", 20, 2, 60)
 MAX_BYTES  = env_int("ORBIT_MAX_BYTES", 40 * 1024 * 1024, 1024 * 1024, 80 * 1024 * 1024)
@@ -75,7 +76,7 @@ if PROFILE == 'demo-250-v1':
     CG_TIER, CG_BASE = 'demo', 'https://api.coingecko.com/api/v3'
     TOP, SPARK_TOP, LOGO_MAX = 250, min(SPARK_TOP, 250), min(LOGO_MAX, 250)
     MARKETS_REFRESH_SEC, GLOBAL_REFRESH_SEC = 300, 3600
-LUNAR_KEY = os.environ.get("LUNARCRUSH_API_KEY", "").strip()
+VOTE_PATHS = {f"coins/{cid}" for cid in VOTE_IDS}
 FRED_KEY  = os.environ.get("FRED_API_KEY", "").strip()
 FRED_SERIES = {"us10y": "DGS10", "usd": "DTWEXBGS"}
 
@@ -104,8 +105,9 @@ _CG_LAST_REQUEST = None
 
 class CoinGeckoCooldown(Exception):
     """Expected provider backpressure, containing no request or credential."""
-    def __init__(self, retry_at):
+    def __init__(self, retry_at, *, attempted=False):
         self.retry_at = retry_at
+        self.attempted = attempted
         super().__init__('CoinGecko requests deferred')
 
 
@@ -113,7 +115,11 @@ class CoinGeckoBudgetExceeded(CoinGeckoCooldown):
     """Local Demo request budget exhausted until the next UTC calendar month."""
 
 
-def reserve_demo_request():
+class VoteBudgetReserved(CoinGeckoCooldown):
+    """Optional votes would encroach on the market reserve."""
+
+
+def reserve_demo_request(*, optional=False):
     """Reserve before sending, including failed requests; serialize all processes.
 
     Only Orbit's requests since activation are known, not other key consumers.
@@ -154,9 +160,17 @@ def reserve_demo_request():
                 raise ValueError('Invalid CoinGecko budget state')
             if state['month'] != month:
                 state = {'month': month, 'calls': 0}
+        next_month = (now.replace(day=1) + datetime.timedelta(days=32)).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         if state['calls'] >= 10000:
-            next_month = (now.replace(day=1) + datetime.timedelta(days=32)).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
             raise CoinGeckoBudgetExceeded(int(next_month.timestamp()))
+        if optional:
+            # Keep enough credits for every scheduled market page and global
+            # request through month-end, plus 96 for manual runs and failures.
+            remaining = (next_month - now).total_seconds()
+            reserve = (math.ceil(TOP / 250) * math.ceil(remaining / MARKETS_REFRESH_SEC)
+                       + math.ceil(remaining / GLOBAL_REFRESH_SEC) + 96)
+            if state['calls'] + 1 + reserve > 10000:
+                raise VoteBudgetReserved(int(now.timestamp() // DAY + 1) * DAY)
         state['calls'] += 1
         target, temporary = tempfile.mkstemp(prefix='.coingecko-budget-', dir=OUT_DIR)
         try:
@@ -256,7 +270,7 @@ def load_previous():
 def status_due(prev, key, ttl):
     st = ((prev.get("status") or {}).get(key) or {})
     # Access refusals need an operator/provider fix, not one retry per minute.
-    if st.get('ok') is False and (key == 'lunarcrush' or st.get('http_status') in (401, 403)):
+    if st.get('ok') is False and (key == 'alternative_me' or st.get('http_status') in (401, 403)):
         if parse_ts(st.get('retry_at')) > time.time():
             return False
     fetched = parse_ts(st.get("attempted_at") or st.get("fetched_at"))
@@ -273,7 +287,7 @@ def mark_reused(status, ttl):
     return status
 
 
-def failed_status(previous, error, ttl, retained, *, social=False):
+def failed_status(previous, error, ttl, retained, *, daily=False):
     """A failed attempt never replaces the last successful collection date."""
     successful = previous.get('last_success_at') or (previous.get('fetched_at') if previous.get('ok') else None)
     status = {'ok': False, 'attempted_at': utc_now(), 'fetched_at': successful,
@@ -283,38 +297,15 @@ def failed_status(previous, error, ttl, retained, *, social=False):
         status['retry_at'] = datetime.datetime.fromtimestamp(error.retry_at, datetime.timezone.utc).isoformat()
     elif isinstance(error, urllib.error.HTTPError):
         status['http_status'] = error.code
-        if error.code in (401, 403) or social:
+        if error.code in (401, 403) or daily:
             now = time.time()
             header = error.headers.get('Retry-After') if error.headers else None
-            minimum = ttl if social else 900
-            if social and error.code == 402:
-                # Subscription access requires an account change. Check at
-                # most four times a day without disturbing market collection.
-                minimum = max(minimum, 6 * 3600)
-            elif social and error.code in (401, 403):
-                minimum = max(minimum, 3600)
+            minimum = ttl if daily else 900
             delay = max(minimum, retry_delay(header, 1, now))
             deadline = min(253402300799, math.ceil(now) + delay)
             status['retry_at'] = datetime.datetime.fromtimestamp(deadline, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
         error.close()
     return status
-
-
-def previous_social(prev, markets=None):
-    if not LUNAR_KEY or not ((prev.get('status') or {}).get('lunarcrush') or {}).get('ok'):
-        return {}
-    out = {}
-    # A new asset can enter the universe with a former asset's ticker.
-    current = {(c['id'], c['symbol'].upper()) for c in markets or [] if isinstance(c, dict)
-               and isinstance(c.get('id'), str) and isinstance(c.get('symbol'), str)}
-    counts = Counter((c.get("symbol") or "").upper() for c in prev.get("coins") or [])
-    for c in prev.get("coins") or []:
-        sym = (c.get("symbol") or "").upper()
-        if markets is not None and (c.get('id'), sym) not in current:
-            continue
-        if sym and counts[sym] == 1 and (values := normalize_social(c)):
-            out[sym] = values
-    return out
 
 
 def fetch(url, headers=None, binary=False):
@@ -351,7 +342,7 @@ def cg(path, params):
         time.sleep(max(0, 2 - (time.monotonic() - _CG_LAST_REQUEST)))
     _CG_LAST_REQUEST = time.monotonic()
     headers = {f"x-cg-{CG_TIER}-api-key": CG_KEY} if CG_KEY and CG_TIER in ("demo", "pro") else None
-    reserve_demo_request()
+    reserve_demo_request(optional=path in VOTE_PATHS)
     try:
         return fetch(f"{CG_BASE}/{path}?{urllib.parse.urlencode(params)}", headers=headers)
     except urllib.error.HTTPError as error:
@@ -359,7 +350,7 @@ def cg(path, params):
             raise
         header = error.headers.get('Retry-After') if error.headers else None
         error.close()
-        raise CoinGeckoCooldown(record_rate_limit(header, state)) from None
+        raise CoinGeckoCooldown(record_rate_limit(header, state), attempted=True) from None
 
 
 def downsample(arr, n):
@@ -390,29 +381,13 @@ def bounded_text(v, max_len):
     return s[:max_len] if s else None
 
 
-def normalize_social(s):
-    out = {}
-    gs = finite_num(s.get("galaxy_score"), lo=0, hi=100)
-    sentiment = finite_num(s.get("sentiment"), lo=0, hi=100)
-    dominance = finite_num(s.get("social_dominance"), lo=0, hi=100)
-    if gs is not None:
-        out["galaxy_score"] = round(gs, 2)
-    if sentiment is not None:
-        out["sentiment"] = round(sentiment, 2)
-    if dominance is not None:
-        out["social_dominance"] = round(dominance, 4)
-    if out:
-        out["social_source"] = "lunarcrush_symbol"
-    return out
-
-
 def is_removed_asset(c):
     return (c.get('asset_type', 'crypto') != 'crypto' or c.get('price_source') == 'kraken'
             or bool(re.search(r'(?:^kraken-|xstocks?$)', str(c.get('id', '')), re.I))
             or bool(re.search(r'\bxstocks?\b', str(c.get('name', '')), re.I)))
 
 
-def normalize_coin(c, social_by_symbol, include_spark):
+def normalize_coin(c, include_spark):
     if not isinstance(c, dict):
         return None
     cid = bounded_text(c.get("id"), 80)
@@ -455,9 +430,6 @@ def normalize_coin(c, social_by_symbol, include_spark):
               "price_change_percentage_7d_in_currency", "price_change_percentage_30d_in_currency"):
         n = finite_num(c.get(k), lo=-100, hi=100000)
         o[k] = round(n, 6) if n is not None else None
-    s = social_by_symbol.get(sym.upper())
-    if s:
-        o.update(normalize_social(s))
     if include_spark:
         source = c.get("sparkline_in_7d")
         sp = source.get("price") if isinstance(source, dict) else None
@@ -485,37 +457,102 @@ def get_markets():
     return coins[:TOP]
 
 
-def get_social(previous=None):
-    if not LUNAR_KEY:
-        return {}, {"enabled": False, "ok": False, "count": 0}
-    try:
-        token = re.sub(r'^Bearer +', '', LUNAR_KEY, flags=re.I)
-        if not token or not token.isascii() or not token.isprintable() or ' ' in token:
-            raise ValueError('Invalid token format')
-        d = fetch("https://lunarcrush.com/api4/public/coins/list/v1",
-                  headers={"Authorization": f"Bearer {token}"})
-        if not isinstance(d, dict) or d.get('error') or not isinstance(d.get('data'), list):
-            raise ValueError('Invalid social response')
-        # Unsupported tickers in the global list must not discard valid ones.
-        rows = [r for r in d['data'] if isinstance(r, dict) and isinstance(r.get('symbol'), str)
-                and r['symbol'].isascii() and SYMBOL_RE.fullmatch(r['symbol'])]
-        out = {}
-        counts = Counter(row['symbol'].upper() for row in rows)
-        for row in rows:
-            symbol = row['symbol'].upper()
-            if counts[symbol] == 1:
-                values = normalize_social(row)
-                if values:
-                    out[symbol] = values
-        if not out:
-            raise ValueError('No unambiguous social observations')
-    except Exception as e:
-        status = failed_status(previous or {}, e, SOCIAL_REFRESH_SEC, False, social=True)
-        sys.stderr.write(f"social skip: {type(e).__name__} http={status.get('http_status', '-')}\n")
-        return {}, dict(status, enabled=True, count=0)
-    stamp = utc_now()
-    return out, dict(enabled=True, ok=True, count=len(out), match='symbol', fetched_at=stamp,
-                     last_success_at=stamp, ttl=SOCIAL_REFRESH_SEC)
+def fear_index(payload, now):
+    """Match exact UTC dates. A missing comparison day isn't a zero change."""
+    rows = payload.get('data') if isinstance(payload, dict) else None
+    meta = payload.get('metadata', {}) if isinstance(payload, dict) else {}
+    if not isinstance(rows, list) or not 1 <= len(rows) <= 31 or not isinstance(meta, dict) or meta.get('error'):
+        raise ValueError('Invalid index response')
+    values = {}
+    today = int(now // DAY)
+    for row in rows:
+        if not isinstance(row, dict) or not re.fullmatch(r'[0-9]{10}', str(row.get('timestamp'))):
+            raise ValueError('Invalid index timestamp')
+        stamp = int(row['timestamp'])
+        day = stamp // DAY
+        if day in values or stamp > now or not re.fullmatch(r'[0-9]{1,3}', str(row.get('value'))):
+            raise ValueError('Invalid index observation')
+        score = int(row['value'])
+        if score > 100:
+            raise ValueError('Invalid index value')
+        values[day] = (stamp, score, row.get('value_classification'))
+    if today not in values:
+        raise ValueError('Missing current Bitcoin index')
+    stamp, score, label = values[today]
+    if label not in ('Extreme Fear', 'Fear', 'Neutral', 'Greed', 'Extreme Greed'):
+        raise ValueError('Unknown index classification')
+    result = {'value': score, 'label': label,
+              'observed_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(stamp))}
+    for n in (7, 30):
+        result[f'change_{n}d'] = score - values[today-n][1] if today-n in values else None
+    return result
+
+
+def vote_pair(cid, payload):
+    if not isinstance(payload, dict) or payload.get('id') != cid:
+        raise ValueError('Coin identifier mismatch')
+    up, down = (payload.get(f'sentiment_votes_{key}_percentage') for key in ('up', 'down'))
+    if (any(type(x) not in (int, float) or not 0 <= x <= 100 for x in (up, down))
+            or abs(up + down - 100) > .010001):
+        raise ValueError('Invalid community votes')
+    return {'up': up, 'down': down}
+
+
+def get_context(previous, allow_votes):
+    now = time.time()
+    status = previous.get('status') or {}
+    prior = status.get('alternative_me') or {}
+    fear = previous.get('fear_greed')
+    if prior.get('ok') and fear and parse_ts(fear.get('observed_at')) // DAY == now // DAY:
+        index_status = mark_reused(prior, DAY)
+    elif not prior.get('ok') and not status_due(previous, 'alternative_me', 3600):
+        fear, index_status = None, mark_reused(prior, 3600)
+    else:
+        try:
+            fear = fear_index(fetch('https://api.alternative.me/fng/?limit=31'), time.time())
+            index_status = {'ok': True, 'fetched_at': utc_now(), 'ttl': DAY}
+        except Exception as error:
+            fear = None
+            index_status = failed_status(prior, error, 3600, False, daily=True)
+
+    # Spread the five independent requests across timer ticks. Each attempt,
+    # including a missing vote pair, consumes that asset's UTC day.
+    old = previous.get('votes') or {}
+    votes = {cid: old[cid] for cid in VOTE_IDS if isinstance(old.get(cid), dict)}
+    last = status.get('coingecko_votes') or {}
+    pause = orbit_health.timestamp(last.get('retry_at')) or 0
+    now = time.time()
+    blocked = {}
+    if pause > now:
+        blocked = {k: last[k] for k in ('error', 'http_status', 'retry_at') if k in last}
+    elif allow_votes:
+        for cid in VOTE_IDS:
+            row = votes.get(cid, {})
+            if (parse_ts(row.get('attempted_at') or row.get('fetched_at')) // DAY == now // DAY
+                    or (orbit_health.timestamp(row.get('retry_at')) or 0) > now):
+                continue
+            try:
+                payload = cg(f'coins/{cid}', dict.fromkeys(('localization', 'tickers', 'market_data',
+                                                            'community_data', 'developer_data', 'sparkline'), 'false'))
+                votes[cid] = {**vote_pair(cid, payload), 'ok': True, 'fetched_at': utc_now()}
+            except Exception as error:
+                failure = failed_status(row, error, DAY, False, daily=True)
+                if isinstance(error, CoinGeckoCooldown) or failure.get('http_status') in (401, 402, 403):
+                    blocked = {k: failure[k] for k in ('error', 'http_status', 'retry_at') if k in failure}
+                if isinstance(error, CoinGeckoCooldown) and error.attempted:
+                    # An optional 429 consumes this attempt. Back off the entire
+                    # vote feed for the day, without extending the market pause.
+                    blocked['http_status'] = failure['http_status'] = 429
+                    blocked['retry_at'] = datetime.datetime.fromtimestamp(
+                        max(error.retry_at, (int(now // DAY)+1)*DAY), datetime.timezone.utc).isoformat()
+                if not isinstance(error, CoinGeckoCooldown) or error.attempted:
+                    votes[cid] = failure
+            break
+    valid = [r['fetched_at'] for r in votes.values() if r.get('ok')
+             and -60 <= time.time() - parse_ts(r.get('fetched_at')) <= DAY + 3600]
+    vote_status = {'ok': bool(valid), 'fetched_at': max(valid, default=None), 'ttl': DAY,
+                   'covered': len(valid), 'partial': len(valid) < len(VOTE_IDS), **blocked}
+    return {'fear_greed': fear, 'votes': votes}, {'alternative_me': index_status, 'coingecko_votes': vote_status}
 
 
 def get_macro():
@@ -599,12 +636,9 @@ def publish_snapshot(snapshot):
 
 def publish_crypto_first(markets, status, previous):
     """Make complete crypto pages available before optional network work."""
-    social = previous_social(previous, markets)
-    symbols = Counter(c['symbol'].upper() for c in markets if isinstance(c, dict) and isinstance(c.get('symbol'), str))
-    social = {symbol: value for symbol, value in social.items() if symbols[symbol] == 1}
     coins, seen = [], set()
     for i, row in enumerate(markets):
-        c = normalize_coin(row, social, i < SPARK_TOP)
+        c = normalize_coin(row, i < SPARK_TOP)
         if not c or c['id'] in seen or c['asset_type'] != 'crypto':
             continue
         c['has_logo'] = os.path.exists(os.path.join(LOGO_DIR, c['id'] + '.png'))
@@ -615,7 +649,7 @@ def publish_crypto_first(markets, status, previous):
     status.update(raw=len(markets), valid=len(coins), invalid=len(markets)-len(coins))
     prior_status = previous.get('status') or {}
     source_status = {key: dict(prior_status.get(key) or {'ok': False})
-                     for key in ('coingecko_global', 'lunarcrush', 'fred')}
+                     for key in ('coingecko_global', 'alternative_me', 'coingecko_votes', 'fred')}
     source_status['coingecko_markets'] = dict(status)
     try:
         import orbit_indicators
@@ -627,7 +661,8 @@ def publish_crypto_first(markets, status, previous):
     publish_snapshot({'snapshot': utc_now(), 'count': len(coins), 'coins': coins,
                       'status': source_status, 'global': previous.get('global'),
                       'indicators': analysis,
-                      'macro': previous.get('macro'), 'social_enabled': bool(LUNAR_KEY)})
+                      'macro': previous.get('macro'), 'fear_greed': previous.get('fear_greed'),
+                      'votes': previous.get('votes') or {}})
     return analysis
 
 
@@ -638,7 +673,7 @@ class MarketCoverageError(ValueError):
 def check_market_coverage(markets, previous):
     valid = {}
     for row in markets:
-        coin = normalize_coin(row, {}, False)
+        coin = normalize_coin(row, False)
         if coin:
             valid[coin['id']] = coin
     old_count = len({c['id'] for c in previous if isinstance(c, dict) and isinstance(c.get('id'), str)})
@@ -685,13 +720,6 @@ def build():
     # Optional context can update independently from crypto market failures.
     markets = [c for c in markets if isinstance(c, dict) and not is_removed_asset(c)]
 
-    last_social = prev_status.get('lunarcrush') or {}
-    if not LUNAR_KEY or last_social.get('enabled') is False or status_due(previous, "lunarcrush", SOCIAL_REFRESH_SEC):
-        social, social_status = get_social(last_social)
-    else:
-        social = previous_social(previous, markets or retained_crypto)
-        social_status = mark_reused(last_social, SOCIAL_REFRESH_SEC)
-
     glob = None
     if (prev_status.get('coingecko_global') or {}).get('policy') != PROFILE or status_due(previous, "coingecko_global", GLOBAL_REFRESH_SEC):
         try:
@@ -704,6 +732,8 @@ def build():
     else:
         glob = previous.get("global")
         global_status = mark_reused(prev_status.get("coingecko_global"), GLOBAL_REFRESH_SEC)
+
+    context, context_status = get_context(previous, markets_status.get('ok') and global_status.get('ok'))
 
     if status_due(previous, "fred", MACRO_REFRESH_SEC):
         macro, macro_status = get_macro()
@@ -727,24 +757,19 @@ def build():
         macro_status = mark_reused(prev_status.get("fred"), MACRO_REFRESH_SEC)
 
     coins = []
-    symbols = Counter(c['symbol'].upper() for c in (markets or retained_crypto) if isinstance(c, dict) and isinstance(c.get('symbol'), str))
-    social = {sym: value for sym, value in social.items() if symbols[sym] == 1}
     seen_ids = set()
     invalid = 0
     for i, c in enumerate(markets):
-        o = normalize_coin(c, social, i < SPARK_TOP)
+        o = normalize_coin(c, i < SPARK_TOP)
         if not o or o["id"] in seen_ids:
             invalid += 1
             continue
         seen_ids.add(o["id"])
         coins.append(o)
     if retained_crypto:
-        coins = retained_crypto
-        for c in coins:
-            for key in ('galaxy_score', 'sentiment', 'social_dominance', 'social_source'):
-                c.pop(key, None)
-            if c.get('symbol', '').upper() in social:
-                c.update(normalize_social(social[c['symbol'].upper()]))
+        # Migrate caches by allowlist, including during a market outage.
+        fields = {*KEEP, 'asset_type', 'last_updated', 'spark', 'has_logo'}
+        coins = [{k: v for k, v in c.items() if k in fields} for c in retained_crypto]
     else:
         markets_status.update(raw=len(markets), valid=len(coins), invalid=invalid)
     crypto_count = len(coins)
@@ -778,11 +803,11 @@ def build():
         "indicators": analysis,
         "global": glob,
         "macro": macro,
-        "social_enabled": bool(LUNAR_KEY),
+        **context,
         "status": {
             "coingecko_markets": markets_status,
             "coingecko_global": global_status,
-            "lunarcrush": social_status,
+            **context_status,
             "fred": macro_status,
             "logos": {"fetched": logo_fetches, "attempted": logo_attempts, "limit": LOGO_FETCH_PER_RUN},
         },
@@ -796,7 +821,7 @@ def build():
         # that the old public snapshot was retained.
         sys.stderr.write('ORBIT_HEALTH state=critical issues=health-report-failed\n')
     health = 'ok' if markets_status.get('ok') else 'degraded'
-    sys.stderr.write(f"snapshot {health}: {len(coins)} coins, crypto={markets_status.get('error', 'ok')}, social={bool(social)}, macro={bool(macro)}, logos={logo_fetches}\n")
+    sys.stderr.write(f"snapshot {health}: {len(coins)} coins, crypto={markets_status.get('error', 'ok')}, votes={len(context.get('votes', {}))}, macro={bool(macro)}, logos={logo_fetches}\n")
 
 
 if __name__ == "__main__":

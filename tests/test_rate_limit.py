@@ -92,7 +92,7 @@ class RateLimitTests(unittest.TestCase):
         snapshot = self.directory / 'orbit.json'
         original = json.dumps({'snapshot': '2020-01-01T00:00:00Z', 'coins': [coin()], 'status': {}}).encode()
         snapshot.write_bytes(original)
-        with patch.object(b, 'LOGO_DIR', str(self.directory / 'logos')), patch.object(b, 'get_social', return_value=({}, {'ok': False})), patch.object(b, 'get_macro', return_value=(None, {'ok': False})), patch.object(b, 'fetch', side_effect=self.limited()) as request:
+        with patch.object(b, 'LOGO_DIR', str(self.directory / 'logos')), patch.object(b, 'get_context', return_value=({}, {'alternative_me': {'ok': False}, 'coingecko_votes': {'ok': False}})), patch.object(b, 'get_macro', return_value=(None, {'ok': False})), patch.object(b, 'fetch', side_effect=self.limited()) as request:
             b.build()
             b.build()
             request.assert_called_once()
@@ -134,7 +134,7 @@ class RateLimitTests(unittest.TestCase):
 
     def test_completed_recovery_resets_backoff(self):
         Path(b.rate_limit_path()).write_text(json.dumps({'retry_at': 1000, 'failures': 3}))
-        with patch.object(b, 'LOGO_DIR', str(self.directory)), patch.object(b, 'load_previous', return_value={}), patch.object(b, 'get_markets', return_value=[coin()]), patch.object(b, 'get_social', return_value=({}, {'ok': False})), patch.object(b, 'get_macro', return_value=(None, {'ok': False})), patch.object(b, 'cg', return_value={'data': {'test': 1}}), patch.object(b, 'cache_logo', return_value=False):
+        with patch.object(b, 'LOGO_DIR', str(self.directory)), patch.object(b, 'load_previous', return_value={}), patch.object(b, 'get_markets', return_value=[coin()]), patch.object(b, 'get_context', return_value=({}, {'alternative_me': {'ok': False}, 'coingecko_votes': {'ok': False}})), patch.object(b, 'get_macro', return_value=(None, {'ok': False})), patch.object(b, 'cg', return_value={'data': {'test': 1}}), patch.object(b, 'cache_logo', return_value=False):
             b.build()
         self.assertFalse(Path(b.rate_limit_path()).exists())
 

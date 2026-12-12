@@ -17,7 +17,7 @@ class CollectionTests(unittest.TestCase):
         for name, value in [('TOP', 1), ('OUT_DIR', str(self.path)), ('LOGO_DIR', str(self.path)), ('LOGO_FETCH_PER_RUN', 0), ('MARKETS_REFRESH_SEC', 60), ('_CG_LAST_REQUEST', None)]:
             context = patch.object(b, name, value)
             context.start(); self.addCleanup(context.stop)
-        for context in [patch.object(b.time, 'time', side_effect=lambda: self.clock[0]), patch.object(b.time, 'sleep'), patch.object(b, 'utc_now', side_effect=lambda: b.datetime.datetime.fromtimestamp(self.clock[0], b.datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')), patch.object(b, 'get_social', return_value=({}, {'ok': False})), patch.object(b, 'get_macro', return_value=({'us10y': {'value': 1, 'date': '2026-01-01'}}, {'ok': True, 'fetched_at': '2026-01-01T00:00:00Z'}))]:
+        for context in [patch.object(b.time, 'time', side_effect=lambda: self.clock[0]), patch.object(b.time, 'sleep'), patch.object(b, 'utc_now', side_effect=lambda: b.datetime.datetime.fromtimestamp(self.clock[0], b.datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')), patch.object(b, 'get_context', return_value=({}, {'alternative_me': {'ok': False}, 'coingecko_votes': {'ok': False}})), patch.object(b, 'get_macro', return_value=({'us10y': {'value': 1, 'date': '2026-01-01'}}, {'ok': True, 'fetched_at': '2026-01-01T00:00:00Z'}))]:
             context.start(); self.addCleanup(context.stop)
         self.crypto = coin('bitcoin', 'btc')
         self.stock = {**coin('apple-xstock', 'aaplx'), 'asset_type': 'xstock', 'price_source': 'kraken', 'market_pair': 'AAPLxUSD', 'fetched_at': b.utc_now()}
@@ -116,19 +116,19 @@ class CollectionTests(unittest.TestCase):
         self.crypto['current_price'] = 2
         self.crypto['last_updated'] = b.utc_now()
 
-        def optional_failure(last_social):
+        def optional_failure(prior, allow_votes):
             early = self.read()
-            self.assertEqual(last_social, previous['status']['lunarcrush'])
+            self.assertEqual(prior, previous)
             self.assertEqual(early['coins'][0]['current_price'], 2)
             self.assertNotEqual(early['status']['coingecko_markets']['fetched_at'],
                                 previous['status']['coingecko_markets']['fetched_at'])
-            for source in ('coingecko_global', 'lunarcrush', 'fred'):
+            for source in ('coingecko_global', 'alternative_me', 'coingecko_votes', 'fred'):
                 self.assertEqual(early['status'][source], previous['status'][source])
             self.assertEqual(len(early['coins']), 1)
             # Even an interrupted optional stage leaves the new crypto available.
             raise RuntimeError('isolated test interruption')
 
-        with patch.object(b, 'cg', side_effect=self.respond) as request, patch.object(b, 'get_social', side_effect=optional_failure):
+        with patch.object(b, 'cg', side_effect=self.respond) as request, patch.object(b, 'get_context', side_effect=optional_failure):
             with self.assertRaisesRegex(RuntimeError, 'isolated test interruption'):
                 b.build()
             request.assert_called_once()
@@ -137,7 +137,7 @@ class CollectionTests(unittest.TestCase):
     def test_early_publication_rejects_invalid_duplicates_and_tokenized_assets(self):
         rows = [self.crypto, self.crypto, self.stock, {**coin('other'), 'name': 'Other xStock'},
                 {**coin('invalid'), 'current_price': None}]
-        with patch.object(b, 'get_markets', return_value=rows), patch.object(b, 'get_social', side_effect=RuntimeError):
+        with patch.object(b, 'get_markets', return_value=rows), patch.object(b, 'get_context', side_effect=RuntimeError):
             with self.assertRaises(RuntimeError): b.build()
         data = self.read()
         self.assertEqual([c['id'] for c in data['coins']], ['bitcoin'])

@@ -1,0 +1,42 @@
+[Unit]
+Description=Orbit private Bluesky coverage pilot (14 days)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=notify
+NotifyAccess=main
+ExecStart=/usr/bin/python3 -I -B /opt/orbit/orbit_bluesky.py
+DynamicUser=yes
+StateDirectory=orbit-bluesky
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=60s
+TimeoutStartSec=90s
+TimeoutStopSec=15s
+RuntimeMaxSec=14d
+MemoryMax=128M
+CPUQuota=25%
+TasksMax=12
+LimitCORE=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+InaccessiblePaths=-/etc/orbit -/var/lib/orbit -/var/www
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

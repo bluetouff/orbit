@@ -29,7 +29,13 @@ Un collecteur Python, limité à la bibliothèque standard, récupère les donn�
 
 Le navigateur contacte uniquement la même origine. Aucune clé API, police distante, publicité ou bibliothèque tierce n’est nécessaire côté client. Favoris, réglages et langue restent dans le stockage local du navigateur. Les journaux techniques du serveur sont décrits dans les [mentions de confidentialité](https://orbit.l0g.fr/legal/).
 
-Le profil Demo collecte jusqu’à 250 cryptos toutes les 5 minutes et le contexte global CoinGecko toutes les heures. LunarCrush et FRED apportent un contexte séparé, lorsqu’il est disponible. Chaque flux conserve son état et ses dates. Un échec ne produit jamais de prix de remplacement.
+Le profil Demo collecte jusqu’à 250 cryptos toutes les 5 minutes et le contexte global CoinGecko toutes les heures. Les observations macroéconomiques proviennent de FRED. Chaque flux conserve son état et ses dates. Un échec ne produit jamais de prix de remplacement.
+
+## Sentiment de marché
+
+La vue **Sentiment** affiche l’[indice de peur et d’avidité d’Alternative.me](https://alternative.me/crypto/fear-and-greed-index/) pour Bitcoin et ses écarts en points sur 7 et 30 jours. Chaque écart exige le relevé de la date UTC correspondante. Les [votes CoinGecko](https://docs.coingecko.com/demo/reference/coins-id) concernent BTC, ETH, SOL, LINK et TAO. L’heure affichée est celle du relevé. Le nombre de votants reste inconnu. Ces deux sources restent indépendantes du calcul des signaux de marché.
+
+Le [pilote Bluesky](RUNBOOK.md#private-bluesky-pilot) mesure en privé la couverture de dix actifs pendant 14 jours. Aucun score n’est publié automatiquement.
 
 ## Aperçu local
 
@@ -83,7 +89,7 @@ privé de temporisation ne contient qu’une date de reprise et un compteur, hor
 ignorés par Git. Le [runbook](RUNBOOK.md#coingecko-http-429-recovery) précise les
 attentes bornées du déploiement et la reprise après restauration.
 
-Les pages crypto sont publiées atomiquement dès leur collecte complète, avant les requêtes sociales, macro et les logos. Une seconde publication complète le contexte sans changer les dates des prix ni de la collecte crypto.
+Les pages crypto sont publiées atomiquement dès leur collecte complète, avant les requêtes de sentiment, les séries macroéconomiques et les logos. Une seconde publication complète le contexte sans changer les dates des prix ni de la collecte crypto.
 
 Le déploiement arrête et désactive l’ancien timer Kraken, puis retire son service et son collecteur. Le timer et le fichier de secrets sont conservés. Le profil Demo règle séparément la cadence et la taille de l’univers. Les anciens tokens sont exclus des données publiées et du navigateur, y compris à partir d’un cache. Les caches privés devenus inutiles restent hors de la racine web et ne sont plus lus. Le retour arrière restaure les fichiers et l’état précédent des unités. Après activation, `python3 scripts/verify_collection.py` vérifie deux renouvellements crypto et l’absence de tokens, en lisant seulement le site public.
 
@@ -99,8 +105,9 @@ Le profil gratuit s’active avec `--demo-250` lors du déploiement décrit dans
 Demo existante sans la recopier. Le fichier `/opt/orbit/collection.profile` ne
 contient que le nom du profil ; il est inclus dans le retour arrière.
 
-Le rythme nominal représente 9 672 appels sur 31 jours, avant les appels
+Avec cinq relevés de votes quotidiens, le rythme nominal représente 9 827 appels sur 31 jours, avant les appels
 manuels ou supplémentaires, pour un [quota Demo de 10 000 appels mensuels](https://www.coingecko.com/en/api/pricing).
+Les votes sont suspendus si le budget restant ne couvre plus les collectes de marché prévues et une réserve de 96 appels.
 Un compteur privé réserve chaque appel avant son envoi, échecs compris, et
 bloque les appels au plafond jusqu’au mois UTC suivant. Il ne connaît que les
 appels de cette installation depuis son activation, pas ceux d’autres applications

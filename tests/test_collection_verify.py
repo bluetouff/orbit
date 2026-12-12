@@ -22,6 +22,20 @@ def snapshot(offset=0):
 
 
 class VerifyTests(unittest.TestCase):
+    def test_daily_context_needs_both_real_dates_and_vote_pairs(self):
+        data = snapshot()
+        self.assertIn('LIMITED', verify.context_summary(data, NOW))
+        stamp = '2026-01-01T00:00:00Z'
+        data.update(snapshot=stamp, fear_greed={'value': 12, 'label': 'Extreme Fear', 'observed_at': stamp},
+                    votes={cid: {'up': 20, 'down': 80, 'ok': True, 'fetched_at': stamp} for cid in verify.VOTE_IDS})
+        data['status'].update(alternative_me={'ok': True}, coingecko_votes={'ok': True})
+        self.assertIn('OK', verify.context_summary(data, NOW))
+        self.assertIn('LIMITED', verify.context_summary(data, NOW+86400))
+        self.assertIn('0/5', verify.context_summary(data, NOW+90001))
+        data['votes']['bitcoin']['up'] = -1
+        with self.assertRaises(verify.CollectionError):
+            verify.context_summary(data, NOW)
+
     def test_demo_requires_indicators_from_the_current_collection(self):
         data = snapshot()
         data['status']['coingecko_markets']['policy'] = 'demo-250-v1'

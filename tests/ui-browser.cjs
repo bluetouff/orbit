@@ -35,8 +35,10 @@ async function main(){
         sample:stamp,observed:stamp,metrics:{bitcoin:sample,tether:sample},pairIds:['bitcoin','tether'],pairs:[.75],
         journal:[{kind:'recovering',horizon:1,n:5,median:8,worst:-10,market:3,wins:4,losses:1,missed:2,pending:4},
           {kind:'recovering',horizon:7,n:0,median:null,worst:null,market:null,wins:0,losses:0,missed:0,pending:11}]};
-      const lunarcrush=cold?{ok:false,http_status:402,attempted_at:stamp,retry_at:new Date(Date.parse(stamp)+21600000).toISOString()}:{ok:true,fetched_at:stamp};
-      Object.assign(coins[0],{sentiment:60,social_dominance:1.75});
+      const daily=cold?{ok:false,http_status:503,attempted_at:stamp}:{ok:true,fetched_at:stamp};
+      const fear_greed=cold?null:{value:22,label:'Extreme Fear',observed_at:stamp,change_7d:-2,change_30d:8};
+      const votes=cold?{}:{bitcoin:{...daily,up:60,down:40},ethereum:{...daily,up:0,down:100},
+        solana:{...daily,up:75.34,down:24.66},chainlink:{...daily,up:48,down:52},bittensor:{ok:false}};
       if(cold){
         const since=new Date(Date.parse(stamp)-900000).toISOString();
         Object.assign(coins[0],{low_24h:.8,high_24h:1.25});
@@ -47,7 +49,7 @@ async function main(){
             nextDue:new Date(Date.parse(since)+horizon*86400000).toISOString(),
             examples:[{id:'test-2',since,change:4.5},{id:'test-3',since,change:-2},{id:'test-4',since:stamp,change:null}]}))});
       }
-      return route.fulfill({json:{snapshot:stamp,coins,indicators,status:{coingecko_markets:{ok:true,policy:'demo-250-v1',fetched_at:stamp},lunarcrush}}});
+      return route.fulfill({json:{snapshot:stamp,coins,indicators,fear_greed,votes,status:{coingecko_markets:{ok:true,policy:'demo-250-v1',fetched_at:stamp},alternative_me:daily,coingecko_votes:daily}}});
     });
     await page.goto(origin+'/web/');await page.waitForFunction(()=>state.snapshot);
     await page.locator('#buildWatchlist').click();await page.locator('#welcomeSearch').fill('Bitcoin');await page.getByRole('button',{name:'Ajouter Bitcoin',exact:true}).click();await page.locator('#finishWelcome').click();
@@ -114,10 +116,20 @@ async function main(){
       await page.locator('[data-lang="'+lang+'"]').click();
       for(const width of [320,390,768,1440]){
         await page.setViewportSize({width,height:800});
-        for(const view of ['rotation','risk','journal']){
+        for(const view of ['rotation','risk','sentiment','journal']){
           await page.locator('[data-insight="'+view+'"]').click();
           const dialog=page.locator('#insightDialog');
           await dialog.waitFor();
+          if(view==='sentiment'){
+            assert.equal(await dialog.locator('.vote-row').count(),5);
+            assert.match(await dialog.innerText(),lang==='fr'?/Peur extrême/:/Extreme Fear/);
+            assert.match(await dialog.innerText(),/22\/100/);
+            assert.match(await dialog.innerText(),/-2 pts/);assert.match(await dialog.innerText(),/\+8 pts/);
+            assert.match(await dialog.locator('.vote-row').nth(1).innerText(),/100[,.]00 ?%/);
+            assert.match(await dialog.locator('.vote-row').last().innerText(),lang==='fr'?/Indisponible/:/Unavailable/);
+            assert.equal(await dialog.locator('.sentiment-index a').getAttribute('href'),'https://alternative.me/crypto/fear-and-greed-index/');
+            assert.equal(await dialog.locator('.sentiment-votes a').getAttribute('href'),'https://www.coingecko.com/en/api');
+          }
           if(view==='risk'){
             assert.match(await dialog.innerText(),/0[,.]75/);
             await page.locator('#riskPair').selectOption('tether');
@@ -142,7 +154,7 @@ async function main(){
     await page.keyboard.press('Escape');
     cold=true;
     await page.reload();await page.waitForFunction(()=>state.snapshot);
-    assert.match(await page.locator('#sourceStatus').textContent(),/HTTP 402/);
+    assert.match(await page.locator('#sourceStatus').textContent(),/HTTP 503/);
     await page.locator('[data-tf="24h"]').click();
     assert.equal(await page.locator('.signal-rotations').count(),0);
     await page.locator('#referenceSelect').selectOption('all');
@@ -150,7 +162,7 @@ async function main(){
     assert.match(await page.locator('.signal-rotations').textContent(),/Recovery/);
     await page.locator('[data-list-asset="bitcoin"]').click();
     await page.locator('#assetTab-market').click();
-    assert.match(await page.locator('#assetPane-market').innerText(),/HTTP 402/);
+    assert.match(await page.locator('#assetPane-market').innerText(),/HTTP 503/);
     assert.doesNotMatch(await page.locator('#assetPane-market').innerText(),/60\.00%/);
     await page.keyboard.press('Escape');
     for(const lang of ['fr','en']){

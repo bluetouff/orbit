@@ -31,9 +31,6 @@ OPTIONAL_NUMS = (
     "circulating_supply",
     "low_24h",
     "high_24h",
-    "galaxy_score",
-    "sentiment",
-    "social_dominance",
 )
 PCT_NUMS = (
     "price_change_percentage_1h_in_currency",
@@ -96,6 +93,43 @@ def validate_macro(m):
         if item.get("date") is not None and not clean_text(item["date"], 16):
             return f"macro {key}.date is invalid"
     return None
+
+
+VOTE_IDS = {'bitcoin', 'ethereum', 'solana', 'chainlink', 'bittensor'}
+
+
+def valid_context(data):
+    """The two optional feeds may be absent on older releases or during failures."""
+    try:
+        index = data.get('fear_greed')
+        if index is not None:
+            value = index['value']
+            observed = datetime.strptime(index['observed_at'], '%Y-%m-%dT%H:%M:%SZ')
+            if (type(value) is not int or not 0 <= value <= 100
+                    or index['label'] not in ('Extreme Fear', 'Fear', 'Neutral', 'Greed', 'Extreme Greed')
+                    or observed > datetime.strptime(data['snapshot'], '%Y-%m-%dT%H:%M:%SZ')):
+                return False
+            for key in ('change_7d', 'change_30d'):
+                change = index.get(key)
+                if change is not None and (type(change) is not int or not 0 <= value - change <= 100):
+                    return False
+        votes = data.get('votes', {})
+        if not isinstance(votes, dict) or set(votes) - VOTE_IDS:
+            return False
+        for row in votes.values():
+            if not isinstance(row, dict) or type(row.get('ok')) is not bool:
+                return False
+            if row['ok']:
+                fetched = datetime.strptime(row['fetched_at'], '%Y-%m-%dT%H:%M:%SZ')
+                if (fetched > datetime.strptime(data['snapshot'], '%Y-%m-%dT%H:%M:%SZ')
+                        or not all(in_range(row[k], 0, 100) for k in ('up', 'down'))
+                        or abs(row['up'] + row['down'] - 100) > .010001):
+                    return False
+            elif 'up' in row or 'down' in row:
+                return False
+    except (TypeError, ValueError, KeyError, OverflowError):
+        return False
+    return True
 
 
 def is_crypto(coin):
@@ -224,6 +258,8 @@ def main(path):
         return fail("retired source in status")
     if not valid_indicators(d.get('indicators'), d.get('status', {}).get('coingecko_markets', {})):
         return fail('invalid indicators')
+    if not valid_context(d):
+        return fail('invalid Bitcoin index or community votes')
     err = validate_global(d.get("global"))
     if err:
         return fail(err)
@@ -265,15 +301,9 @@ def main(path):
         for k in PCT_NUMS:
             if c.get(k) is not None and not in_range(c.get(k), -100, 100000):
                 return fail(f"{cid} has invalid {k}")
-        if c.get("galaxy_score") is not None and not in_range(c["galaxy_score"], 0, 100):
-            return fail(f"{cid} has invalid galaxy_score")
-        if c.get("sentiment") is not None and not in_range(c["sentiment"], 0, 100):
-            return fail(f"{cid} has invalid sentiment")
         if 'low_24h' in c or 'high_24h' in c:
             if c.get('low_24h') is None or c.get('high_24h') is None or not 0 < c['low_24h'] <= c['current_price'] <= c['high_24h']:
                 return fail(f"{cid} has invalid 24h range")
-        if c.get("social_dominance") is not None and not in_range(c["social_dominance"], 0, 100):
-            return fail(f"{cid} has invalid social_dominance")
         rank = c.get("market_cap_rank")
         if rank is not None and (not isinstance(rank, int) or rank < 1):
             return fail(f"{cid} has invalid market_cap_rank")

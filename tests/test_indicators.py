@@ -253,7 +253,7 @@ process.stdout.write(JSON.stringify(out));
         captured = []
         with patch.multiple(b, OUT_DIR=str(self.root), LOGO_DIR=str(self.root), TOP=24, LOGO_FETCH_PER_RUN=0), \
                 patch.object(b, 'get_markets', return_value=market()), patch.object(b, 'utc_now', return_value=ind.iso(START)), \
-                patch.object(b, 'get_social', return_value=({}, {'ok': False})), patch.object(b, 'cg', return_value={}), \
+                patch.object(b, 'get_context', return_value=({}, {'alternative_me': {'ok': False}, 'coingecko_votes': {'ok': False}})), patch.object(b, 'cg', return_value={}), \
                 patch.object(b, 'get_macro', return_value=(None, {'ok': False})), patch.object(b, 'load_previous', return_value={}), \
                 patch.object(b, 'publish_snapshot', side_effect=captured.append):
             b.build()

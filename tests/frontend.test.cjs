@@ -101,10 +101,26 @@ test('constant distributions and unusable ratios cannot create NaN signals',()=>
   r.coins[0].market_cap=1e-200;r.coins[0].total_volume=1e300;
   assert.equal(C.analyze(C.normalizeSnapshot(r),'24h',now).activity.n,39);
 });
-test('social availability cannot change market signal calculations',()=>{
-  const s=C.normalizeSnapshot(raw()),other=structuredClone(s);other.status.lunarcrush={ok:true,fetched_at:stamp};
-  for(const c of other.coins)c.galaxy_score=99;
+test('daily readings cannot change market signals and stale votes expire individually',()=>{
+  const r=raw(),s=C.normalizeSnapshot(r);
+  const old=new Date(now-90001000).toISOString();
+  r.status={};r.status.coingecko_votes=r.status.alternative_me={ok:true,fetched_at:stamp};
+  r.fear_greed={value:0,label:'Extreme Fear',observed_at:stamp,change_7d:-30,change_30d:5};
+  r.votes={bitcoin:{ok:true,up:0,down:100,fetched_at:stamp},solana:{ok:true,up:50,down:50,fetched_at:old},
+    bittensor:{ok:true,up:1,down:1,fetched_at:stamp},ethereum:{ok:true,up:true,down:99,fetched_at:stamp},
+    unknown:{ok:true,up:75,down:25,fetched_at:stamp}};
+  const other=C.normalizeSnapshot(r);
   assert.deepEqual(C.analyze(s,'24h',now),C.analyze(other,'24h',now));
+  assert.equal(C.currentVote(other,'bitcoin',now).up,0);
+  assert.equal(C.currentVote(other,'bitcoin',now+90001000),null);
+  for(const id of ['solana','unknown','bittensor','ethereum'])assert.equal(C.currentVote(other,id,now),null);
+  assert.equal(other.fear.month,null);assert.equal(other.fear.week,-30);
+  assert.equal(C.sourceState(other,'alternative_me',now).usable,true);
+  assert.equal(C.sourceState(other,'alternative_me',now+86400000).usable,false);
+  r.fear_greed.label='<img>';
+  assert.equal(C.normalizeSnapshot(r).fear,null);
+  other.status.coingecko_votes.ok=false;
+  assert.equal(C.currentVote(other,'bitcoin',now),null);
 });
 test('failed source attempts do not masquerade as last successful retrievals',()=>{
   const s=C.normalizeSnapshot(raw());s.status.fred={ok:false,fetched_at:stamp,last_success_at:'2025-12-31T20:00:00Z'};

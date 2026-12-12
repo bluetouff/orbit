@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Read-only verification of repeated public collection, never provider calls."""
+import argparse
 import datetime as dt
 import json
 import time
 
 from deploy_front import public
-from validate_snapshot import is_crypto, market_max_age, demo_quotes_current, valid_indicators
+from validate_snapshot import is_crypto, market_max_age, demo_quotes_current, valid_indicators, valid_context, VOTE_IDS
 
 
 class CollectionError(ValueError):
@@ -47,6 +48,26 @@ def inspect(data, now):
     return result, len(coins)
 
 
+def context_summary(data, now):
+    if not valid_context(data):
+        raise CollectionError('Invalid daily context')
+    status = data.get('status', {})
+    index = data.get('fear_greed')
+    covered = []
+    observed = None
+    if index and status.get('alternative_me', {}).get('ok'):
+        stamp = timestamp(index['observed_at'])
+        if stamp <= now and stamp // 86400 == now // 86400:
+            observed = index['observed_at']
+    votes = data.get('votes', {})
+    if status.get('coingecko_votes', {}).get('ok'):
+        covered = sorted(cid for cid in VOTE_IDS if votes.get(cid, {}).get('ok')
+                         and -60 <= now - timestamp(votes[cid]['fetched_at']) <= 90000)
+    state = 'OK' if observed and len(covered) == len(VOTE_IDS) else 'LIMITED'
+    return (f"Daily context {state}: Alternative.me BTC {observed or 'unavailable'}, "
+            f"CoinGecko votes {len(covered)}/5 ({', '.join(covered) or 'unavailable'}).")
+
+
 def verify(timeout=900, interval=30):
     deadline = time.monotonic() + timeout
     previous, advances = {}, {'coingecko_markets': 0}
@@ -63,7 +84,7 @@ def verify(timeout=900, interval=30):
         print(f'Collection updates: crypto={advances["coingecko_markets"]}; {total} crypto assets.', flush=True)
         if advances['coingecko_markets'] >= 2:
             print('PASS: crypto collection renewed twice; crypto-only public feed confirmed.')
-            return
+            return data
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise CollectionError('Required collection renewals were not observed within the observation window')
@@ -71,8 +92,13 @@ def verify(timeout=900, interval=30):
 
 
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--sentiment', action='store_true', help='Report daily coverage independently from market health')
+    args = parser.parse_args()
     try:
-        verify()
+        snapshot = verify()
+        if args.sentiment:
+            print(context_summary(snapshot, time.time()))
     except Exception as error:
         # Only locally authored validation errors may be printed; HTTP exceptions
         # can carry URLs and untrusted upstream response details.

@@ -1,118 +1,178 @@
-"""LunarCrush contract, failure isolation and cache behavior without network I/O."""
-import contextlib
-import io
+"""Offline, synthetic daily context fixtures."""
+import datetime as dt
 import json
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-from urllib.error import HTTPError
+import urllib.error
 
-from test_builder import b, coin
+from test_builder import b, coin, v
 
 
-class SocialTests(unittest.TestCase):
+NOW = 1767225600
+
+
+def index_row(days=0, score=20):
+    return {'timestamp': str(NOW - days * 86400), 'value': str(score), 'value_classification': 'Fear'}
+
+
+def pair(cid='bitcoin', up=20, down=80):
+    return dict(id=cid, sentiment_votes_up_percentage=up, sentiment_votes_down_percentage=down)
+
+
+class ContextTests(unittest.TestCase):
     def setUp(self):
-        self.now = 1767225600
-        self.log = io.StringIO()
-        stack = contextlib.ExitStack()
-        self.addCleanup(stack.close)
-        for context in (patch.object(b, 'LUNAR_KEY', 'synthetic-only'), patch.object(b, 'SOCIAL_REFRESH_SEC', 900),
-                        patch.object(b.time, 'time', side_effect=lambda: self.now),
-                        patch.object(b, 'utc_now', side_effect=lambda: b.time.strftime('%Y-%m-%dT%H:%M:%SZ', b.time.gmtime(self.now))),
-                        contextlib.redirect_stderr(self.log)):
-            stack.enter_context(context)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.now = NOW + 100
+        def stamp():
+            return dt.datetime.fromtimestamp(self.now, dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        for ctx in (patch.object(b.time, 'time', side_effect=lambda: self.now), patch.object(b, 'utc_now', side_effect=stamp),
+                    patch.object(b, 'OUT_DIR', tmp.name), patch.object(b, 'LOGO_DIR', tmp.name),
+                    patch.object(b.time, 'sleep'), patch.object(b, '_CG_LAST_REQUEST', None),
+                    patch.object(b, 'CG_TIER', 'demo'), patch.object(b, 'CG_KEY', 'synthetic-only'),
+                    patch.object(b, 'TOP', 250), patch.object(b, 'MARKETS_REFRESH_SEC', 300),
+                    patch.object(b, 'GLOBAL_REFRESH_SEC', 3600)):
+            ctx.start()
+            self.addCleanup(ctx.stop)
 
-    def test_partial_rows_zero_scores_and_ambiguous_symbols(self):
-        rows = [None, {'symbol': 'bad ticker'}, {'symbol': '🚀', 'galaxy_score': 99},
-                {'symbol': 'btc', 'galaxy_score': 0, 'sentiment': 100, 'social_dominance': 0},
-                {'symbol': 'eth', 'galaxy_score': 150, 'sentiment': 0},
-                {'symbol': 'alt', 'galaxy_score': 30}, {'symbol': 'ALT'},
-                {'symbol': 'other', 'sentiment': -1, 'galaxy_score': True, 'social_dominance': 101}]
-        for key in ('synthetic-only', 'Bearer synthetic-only'):
-            with patch.object(b, 'LUNAR_KEY', key), patch.object(b, 'fetch', return_value={'data': rows}) as fetch:
-                data, status = b.get_social()
-            fetch.assert_called_once_with('https://lunarcrush.com/api4/public/coins/list/v1',
-                                          headers={'Authorization': 'Bearer synthetic-only'})
-            self.assertTrue(status['ok'])
-            self.assertEqual(status['count'], 2)
-            self.assertEqual(set(data), {'BTC', 'ETH'})
-            self.assertEqual(data['BTC']['galaxy_score'], 0)
-            self.assertEqual(data['ETH'], {'sentiment': 0, 'social_source': 'lunarcrush_symbol'})
+    def test_cold_start_five_ticks_preserve_market_observations_and_prior_context(self):
+        def request(url, headers=None):
+            if 'alternative.me/' in url:
+                return {'data': [index_row(7, 10), index_row()]}
+            if '/coins/markets?' in url:
+                return [dict(coin('bitcoin' if i == 0 else f'test-{i}'), last_updated=b.utc_now()) for i in range(20)]
+            if '/global?' in url:
+                return {'data': {'total_market_cap': {'usd': 2000}}}
+            return pair(url.split('?')[0].split('/')[-1])
 
-    def test_disabled_invalid_key_and_empty_results(self):
-        for key in ('', 'bad\nheader', 'Bad Value'):
-            with patch.object(b, 'LUNAR_KEY', key), patch.object(b, 'fetch') as fetch:
-                data, status = b.get_social()
-                fetch.assert_not_called()
-            self.assertFalse(status['ok'])
-            self.assertEqual(status['enabled'], bool(key))
-            self.assertFalse(data)
-        for payload in ({'data': []}, {'data': [{'symbol': 'btc', 'sentiment': None}]}, {'error': 'do not print'}):
-            with patch.object(b, 'fetch', return_value=payload):
-                data, status = b.get_social()
-            self.assertFalse(status['ok'])
-            self.assertIsNone(status['fetched_at'])
-            self.assertNotIn('do not print', self.log.getvalue()+json.dumps(status))
-
-    def test_cached_matches_require_the_same_asset_and_unique_symbol(self):
-        original = dict(coin(), sentiment=88)
-        old = {'coins': [original], 'status': {'lunarcrush': {'ok': True}}}
-        self.assertIn('TST', b.previous_social(old, [coin()]))
-        self.assertEqual(b.previous_social(old, [coin('other')]), {})
-        old['coins'].append(dict(original, id='other'))
-        self.assertEqual(b.previous_social(old, [coin()]), {})
-
-    def test_safe_http_error_and_provider_specific_pause(self):
-        old = '2025-12-30T00:00:00Z'
-        for code, retry, delay in [(401, '5', 3600), (402, None, 21600), (402, '86400', 86400), (403, '5400', 5400),
-                                   (429, '7200', 7200), (503, 'invalid', 900)]:
-            body = io.BytesIO(b'private')
-            failure = HTTPError('https://example.invalid', code, 'private', {'Retry-After': retry}, body)
-            with patch.object(b, 'fetch', side_effect=failure) as fetch:
-                data, status = b.get_social({'ok': True, 'fetched_at': old})
-            fetch.assert_called_once()
-            self.assertTrue(body.closed)
-            self.assertFalse(data)
-            self.assertEqual(status['http_status'], code)
-            self.assertEqual(status['fetched_at'], old)
-            self.assertEqual(status['last_success_at'], old)
-            self.assertEqual(status['attempted_at'], b.utc_now())
-            self.assertEqual(b.parse_ts(status['retry_at']), self.now + delay)
-            self.assertNotIn('private', self.log.getvalue()+json.dumps(status))
-            self.assertNotIn('synthetic-only', self.log.getvalue()+json.dumps(status))
-            previous = {'status': {'lunarcrush': status}}
-            self.now += delay-1
-            self.assertFalse(b.status_due(previous, 'lunarcrush', 900))
-            self.assertTrue(b.status_due(previous, 'coingecko_markets', 60))
-            self.now += 1
-            self.assertTrue(b.status_due(previous, 'lunarcrush', 900))
-
-    def test_failure_drops_scores_keeps_prices_and_recovers_without_early_retry(self):
-        error = HTTPError('https://example.invalid', 402, 'subscription', {}, None)
-        responses = [{'data': [{'symbol': 'tst', 'sentiment': 58}]}, error,
-                     {'data': [{'symbol': 'tst', 'galaxy_score': 71}]}]
-        with tempfile.TemporaryDirectory() as tmp, patch.object(b, 'OUT_DIR', tmp), patch.object(b, 'LOGO_DIR', tmp), \
-                patch.object(b, 'TOP', 1), patch.object(b, 'LOGO_FETCH_PER_RUN', 0), patch.object(b, 'FRED_KEY', ''), \
-                patch.object(b, 'get_markets', return_value=[coin()]), patch.object(b, 'cg', return_value={}), \
-                patch.object(b, 'fetch', side_effect=responses) as fetch:
-            def cycle(seconds):
-                self.now += seconds
+        snapshots = []
+        publish = b.publish_snapshot
+        def capture(data):
+            publish(data)
+            snapshots.append(json.loads((self.root/'orbit.json').read_text()))
+        with patch.object(b, 'fetch', side_effect=request) as fetch, patch.object(b, 'publish_snapshot', side_effect=capture), \
+                patch.object(b, 'PROFILE', 'demo-250-v1'), patch.object(b, 'FRED_KEY', ''), patch.object(b, 'LOGO_FETCH_PER_RUN', 0):
+            for _ in range(5):
                 b.build()
-                return json.loads((Path(tmp)/'orbit.json').read_text())
+                self.now += 35
+            self.assertEqual(fetch.call_count, 8)
+            self.assertEqual(len(snapshots[-1]['votes']), 5)
+            self.assertEqual(snapshots[-1]['fear_greed']['change_7d'], 10)
+            self.assertEqual(snapshots[0]['status']['coingecko_markets']['fetched_at'],
+                             snapshots[-1]['status']['coingecko_markets']['fetched_at'])
+            self.now += 131
+            b.build()
+            self.assertEqual(fetch.call_count, 9)
+        self.assertEqual(snapshots[-2]['votes'], snapshots[-3]['votes'])
+        self.assertEqual(snapshots[-2]['fear_greed'], snapshots[-3]['fear_greed'])
+        self.assertTrue(all(v.valid_context(snapshot) for snapshot in snapshots))
+        self.assertEqual(v.main(self.root/'orbit.json'), 0)
 
-            first = cycle(0)
-            self.assertEqual(cycle(61)['coins'][0]['sentiment'], 58)
-            self.assertEqual(fetch.call_count, 1)
-            for snapshot in (cycle(839), cycle(21599)):
-                self.assertNotIn('sentiment', snapshot['coins'][0])
-                self.assertEqual(snapshot['coins'][0]['current_price'], 1)
-                self.assertEqual(snapshot['status']['lunarcrush']['last_success_at'], first['snapshot'])
-                self.assertEqual(snapshot['status']['lunarcrush']['http_status'], 402)
-                self.assertTrue(snapshot['status']['coingecko_markets']['ok'])
-            self.assertEqual(fetch.call_count, 2)
-            recovered = cycle(1)
-            self.assertTrue(recovered['status']['lunarcrush']['ok'])
-            self.assertNotIn('retry_at', recovered['status']['lunarcrush'])
-            self.assertEqual(recovered['coins'][0]['galaxy_score'], 71)
+    def test_calendar_changes_and_boundaries(self):
+        result = b.fear_index({'data': [index_row(7, 100), index_row(0, 0), index_row(29, 0)]}, NOW)
+        self.assertEqual(result['change_7d'], -100)
+        self.assertIsNone(result['change_30d'])
+        self.assertEqual(result['observed_at'], '2026-01-01T00:00:00Z')
+        self.assertEqual(b.fear_index({'data': [index_row(), index_row(30, 5)]}, NOW)['change_30d'], 15)
+        for payload in [None, [], {}, {'metadata': {'error': 'failure'}, 'data': [index_row()]},
+                        *({'data': rows} for rows in ([None], [index_row(1)], [index_row(-1)], [index_row(), index_row()],
+                         [index_row(0, 101)], [index_row(0, True)], [dict(index_row(), value_classification='<b>')]))]:
+            with self.assertRaises(ValueError):
+                b.fear_index(payload, NOW)
+
+    def test_vote_identity_both_sides_and_true_zero(self):
+        self.assertEqual(b.vote_pair('bitcoin', pair(up=0, down=100)), {'up': 0, 'down': 100})
+        for payload in (None, {}, pair('wrapped-bitcoin'), pair(up=None), pair(up='20'), pair(up=True, down=99),
+                        pair(up=-1, down=101), pair(up=0, down=0), pair(up=float('nan')), pair(up=40)):
+            with self.assertRaises(ValueError):
+                b.vote_pair('bitcoin', payload)
+
+    def test_staggered_daily_requests_preserve_times_and_key_boundary(self):
+        snapshot = {}
+        def request(url, headers=None):
+            if url.startswith('https://api.alternative.me/'):
+                self.assertIsNone(headers)
+                return {'data': [index_row()]}
+            self.assertEqual(set(headers), {'x-cg-demo-api-key'})
+            self.assertIn('market_data=false', url)
+            return pair(url.split('?')[0].split('/')[-1])
+        with patch.object(b, 'fetch', side_effect=request) as fetch:
+            for n in range(7):
+                data, status = b.get_context(snapshot, True)
+                snapshot = {**data, 'snapshot': b.utc_now(), 'status': status}
+                self.assertTrue(v.valid_context(snapshot))
+                self.assertEqual(len(data['votes']), min(n+1, 5))
+                self.now += 35
+            self.assertEqual(fetch.call_count, 6)
+        self.assertEqual(tuple(data['votes']), b.VOTE_IDS)
+        self.assertFalse(status['coingecko_votes']['partial'])
+        self.assertNotEqual(data['votes']['bitcoin']['fetched_at'], data['votes']['ethereum']['fetched_at'])
+        self.assertEqual(json.loads((self.root/'.coingecko-budget.json').read_text())['calls'], 5)
+        self.assertNotIn('synthetic-only', json.dumps(snapshot))
+        data['votes']['bitcoin']['up'] = 90
+        self.assertFalse(v.valid_context(snapshot))
+        data['votes'].clear()
+        data['fear_greed']['change_7d'] = 30
+        self.assertFalse(v.valid_context(snapshot))
+
+    def test_invalid_fresh_response_withdraws_old_numbers_and_defers_retries(self):
+        with patch.object(b, 'fetch', side_effect=[{'data': [index_row()]}, pair()]):
+            data, status = b.get_context({}, True)
+        stamp = b.utc_now()
+        self.now += b.DAY
+        with patch.object(b, 'fetch', side_effect=[{'data': [index_row()]}, pair(up=None), pair('ethereum')]) as fetch:
+            data, status = b.get_context({**data, 'status': status}, True)
+            self.assertIsNone(data['fear_greed'])
+            self.assertFalse(status['alternative_me']['ok'])
+            self.assertEqual(status['alternative_me']['last_success_at'], stamp)
+            self.assertNotIn('up', data['votes']['bitcoin'])
+            self.assertFalse(data['votes']['bitcoin']['ok'])
+            data, status = b.get_context({**data, 'status': status}, True)
             self.assertEqual(fetch.call_count, 3)
+            self.assertTrue(data['votes']['ethereum']['ok'])
+            self.assertEqual(status['coingecko_votes']['covered'], 1)
+        self.now += 3601
+        with patch.object(b, 'fetch', return_value={'data': [index_row(-1)]}) as fetch:
+            data, status = b.get_context({**data, 'status': status}, False)
+            self.assertTrue(status['alternative_me']['ok'])
+            fetch.assert_called_once()
+
+    def test_reserve_stops_votes_before_market_calls(self):
+        ledger = self.root/'.coingecko-budget.json'
+        ledger.write_text(json.dumps({'month': '2026-01', 'calls': 232}))
+        with patch.object(b, 'fetch', return_value={'data': [index_row()]}) as request:
+            data, status = b.get_context({}, True)
+            self.assertEqual(status['coingecko_votes']['error'], 'VoteBudgetReserved')
+            self.assertFalse(data['votes'])
+            b.get_context({**data, 'status': status}, True)
+            request.assert_called_once()
+            self.assertEqual(json.loads(ledger.read_text())['calls'], 232)
+            b.cg('coins/markets', {})
+            self.assertEqual(json.loads(ledger.read_text())['calls'], 233)
+
+    def test_cooldown_shared_and_no_raw_provider_errors(self):
+        error = urllib.error.HTTPError('https://example.invalid', 429, 'private-body', {'Retry-After': '500'}, None)
+        with patch.object(b, 'fetch', side_effect=[{'data': [index_row()]}, error]) as request:
+            data, status = b.get_context({}, True)
+            self.assertIn('retry_at', status['coingecko_votes'])
+            self.assertNotIn('private-body', json.dumps(status))
+            b.get_context({**data, 'status': status}, True)
+            with self.assertRaises(b.CoinGeckoCooldown):
+                b.cg('coins/markets', {})
+            self.assertEqual(data['votes']['bitcoin']['http_status'], 429)
+            self.now += 600
+            b.get_context({**data, 'status': status}, True)
+            self.assertEqual(request.call_count, 2)
+            self.assertLess(b.read_rate_limit()['retry_at'], self.now)
+
+    def test_legacy_fields_do_not_survive_market_failure(self):
+        previous = {'coins': [dict(coin(), retired_score=98)], 'status': {'retired_feed': {'ok': True}}}
+        with patch.object(b, 'load_previous', return_value=previous), patch.object(b, 'get_markets', side_effect=OSError), \
+                patch.object(b, 'fetch', side_effect=OSError), patch.object(b, 'FRED_KEY', ''):
+            b.build()
+        data = (self.root/'orbit.json').read_text()
+        self.assertNotIn('retired', data)
+        self.assertFalse(json.loads(data)['status']['coingecko_markets']['ok'])

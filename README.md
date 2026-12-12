@@ -30,6 +30,7 @@ web/
   data.json                  local snapshot link (generated, never committed)
 deploy/
   orbit-snapshot.service     hardened systemd oneshot unit
+  orbit-bluesky.service      isolated, 14-day coverage experiment
   orbit-snapshot.timer       trigger (about every 30 s; each feed has its own cache)
   orbit.l0g.fr.conf          Apache vhost (strict CSP, data.json + logos aliases)
 scripts/
@@ -38,6 +39,7 @@ scripts/
   verify_collection.py       read-only proof of two crypto collection renewals
   deploy_front.py            immutable static release with guarded rollback
   deploy_release.py          coordinated collector + frontend release
+  deploy_sentiment.py        guarded release with a separate private Bluesky pilot
 RUNBOOK.md                   detailed deployment procedure
 ```
 
@@ -46,7 +48,7 @@ RUNBOOK.md                   detailed deployment procedure
 1. The production Demo profile collects up to 250 cryptos every 5 minutes,
    plus CoinGecko global context hourly. Without a profile, the legacy defaults
    remain 500 assets and a 60-second market cache.
-   Global, LunarCrush and FRED have longer caches. It downloads
+   The builder also collects a Bitcoin sentiment index and daily votes. It downloads
    missing logos in bounded batches and atomically writes `orbit.json` into
    `/var/lib/orbit`.
 2. Apache serves `web/` as static files and exposes `/data.json` + `/logos/` as
@@ -54,10 +56,10 @@ RUNBOOK.md                   detailed deployment procedure
 3. The browser only reads same-origin assets. CSP is `default-src 'none'`,
    `script-src 'self'`, `connect-src 'self'`.
 4. User traffic never multiplies provider calls: 50,000 visitors read the same
-   static snapshot, not the CoinGecko/LunarCrush/FRED APIs.
+   static snapshot, not the CoinGecko/Alternative.me/FRED APIs.
 
 The snapshot also exposes `status` so the app can distinguish what was really
-fed by providers: CoinGecko markets, CoinGecko global, LunarCrush, FRED and logo
+fed by providers: CoinGecko markets, CoinGecko global and votes, Alternative.me, FRED and logo
 warmup.
 
 Step-by-step deployment: see **RUNBOOK.md**.
@@ -102,7 +104,7 @@ It does not substitute invented prices. Generated snapshots and logos are
 ignored by Git.
 
 Crypto pages are published atomically as soon as the complete crypto collection
-is ready, before social, macro and logo requests. A second publication
+is ready, before index, vote, macro and logo requests. A second publication
 adds that context without changing the crypto collection or price timestamps.
 
 ## Watchlists and Signals
@@ -118,7 +120,7 @@ adds that context without changing the crypto collection or price timestamps.
   performance by default, or market cap / volume. Selection order stays stable.
 - The Signals panel lists anomalies and directional price/activity patterns. Each entry opens its inputs,
   threshold, reference size, source, collection time and methodology.
-  Crypto asset dialogs open on signed signal gauges; market history and social context
+  Crypto asset dialogs open on signed signal gauges; market history and sentiment
   remain in a separate keyboard-accessible tab. Existing anomaly thresholds
   and formulas are unchanged.
 - Snapshot context adds the median return and rising / unchanged / falling
@@ -156,9 +158,13 @@ adds that context without changing the crypto collection or price timestamps.
   individual prices dated within 10 minutes. Legacy profiles keep the strict
   3-minute boundary and label undated prices as collection-only.
   A malformed supplied timestamp is rejected, not treated as missing.
-- LunarCrush is separate context, never a substitute activity axis. Ambiguous
-  symbols are discarded by the builder; remaining symbol matches are indicative.
+- **Sentiment** shows the daily [Alternative.me Bitcoin Fear & Greed Index](https://alternative.me/crypto/fear-and-greed-index/)
+  and its point changes against the exact UTC dates 7 and 30 days earlier.
+  [CoinGecko community votes](https://docs.coingecko.com/demo/reference/coins-id) cover BTC, ETH, SOL, LINK and TAO.
+  The date refers to retrieval. The vote count is unknown. Neither feed changes market signals.
   FRED observation dates are separate from collection times.
+- A [private Bluesky experiment](RUNBOOK.md#private-bluesky-pilot) runs independently for 14 days.
+  It never sends posts, personal identifiers or experimental scores to the public application.
 - Display preferences use `orbit.settings.v2`. JSON import/export stays local;
   imports are bounded to 16 KB / 50 coins and require merge or replace confirmation.
 - A private rolling SQLite store tracks new episodes on the full reference,
@@ -246,11 +252,12 @@ This selects the existing Demo key without changing or copying the secret file.
 The root-owned `/opt/orbit/collection.profile` contains only `demo-250-v1`.
 Subsequent releases preserve it; the activation backup can restore its absence.
 
-One market request per 5 minutes and one global request per hour represent
-9,672 calls over 31 days, before extra/manual calls, against the
+One market request per 5 minutes, one global request per hour and five votes per day represent
+9,827 calls over 31 days, before extra/manual calls, against the
 [Demo allowance of 10,000 monthly calls](https://www.coingecko.com/en/api/pricing).
 The private, locked monthly ledger reserves every Demo request before sending it,
-including failed requests. It stops at 10,000 until the next UTC calendar month.
+including failed requests. Votes yield to the scheduled market and global requests plus a reserve of 96 calls.
+The ledger stops requests at 10,000 until the next UTC calendar month.
 It counts only this installation since activation; usage elsewhere or earlier
 with the same key is unknown. Corrupt state blocks requests and requires repair,
 never an automatic budget reset. Provider limits and availability still apply.

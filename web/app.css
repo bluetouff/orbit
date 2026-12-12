@@ -36,6 +36,17 @@ html.legal-html,html.legal-html body{min-height:100%;height:auto;overflow:auto}.
 @media(max-width:600px){.docs-nav,.docs-nav nav{gap:12px;flex-wrap:wrap}.docs-nav nav{margin-left:auto}.docs-nav .legal-brand{font-size:22px}.docs-nav nav>a{font-size:12px}.docs-languages a{padding:7px}.docs-hero{padding:42px 0 30px}.docs-lede{font-size:16px}.docs-layout{grid-template-columns:1fr;gap:0}.docs-toc{padding:24px 0;border-bottom:1px solid var(--line)}.docs-toc nav{position:static}.docs-toc a{padding:7px 0}.docs-section h2{font-size:24px}.docs-section{padding-bottom:26px}.docs-note{padding:16px}.docs-section p:not(.docs-number),.docs-definitions dd{font-size:14px}}
 
 /* Benchmark and market indicators */
+.sentiment-heading{margin-top:14px}
+.sentiment-heading h3{margin:0;font-size:16px}
+.sentiment-heading a{color:var(--accent);font-size:12px;text-decoration:underline;text-underline-offset:3px}
+.sentiment-index,.sentiment-votes{padding-bottom:10px}
+.sentiment-index{border-bottom:1px solid var(--line)}
+.sentiment-index .metric-line{grid-template-columns:repeat(3,minmax(0,1fr));font-variant-numeric:tabular-nums}
+.sentiment-index .detail-metric b{overflow-wrap:anywhere}
+.vote-row{border-top:1px solid var(--line);padding:11px 0;font-variant-numeric:tabular-nums}
+.vote-bar{margin:8px 0;height:5px;border-radius:4px;background:#ff9da6;overflow:hidden}
+.vote-bar span{display:block;height:100%;background:var(--accent)}
+.vote-values{display:flex;justify-content:space-between;font-size:12px;flex-wrap:wrap;gap:4px 8px}
 .onboarding .insight-strip{display:none}
 .insight-strip,.insight-links,.breadth-copy,.insight-heading,.episode-link,.pair-panel{
   display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;min-width:0
@@ -114,7 +125,7 @@ html.legal-html,html.legal-html body{min-height:100%;height:auto;overflow:auto}.
   .phase-row .phase{display:block;text-wrap:balance}
   .phase-row b{display:block;line-height:1.2}
   .metric-line{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .insight-links{width:100%;flex-basis:100%}
+  .insight-links{width:100%;flex-basis:100%;display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
   .insight-links button{font-size:11px}
   .phase-row{font-size:12px}
   .episode-link span:last-child{flex-basis:100%;text-align:right}

@@ -14,7 +14,7 @@ CoinGecko CDN.
         |
         v
   build_snapshot.py --(HTTPS)--> CoinGecko markets, 60 s cache
-        |                          + TTL-cached global/social/macro/logos
+        |                          + TTL-cached global/sentiment/macro/logos
         v
   /var/lib/orbit/orbit.json   (atomic write, outside web root)
   /var/lib/orbit/logos/*.png
@@ -75,7 +75,7 @@ sudo install -o root -g root -m 0644 web/docs/en/index.html /var/www/html/orbit/
 sudo install -d -o orbit -g orbit -m 750 /etc/orbit
 sudo cp env.example /etc/orbit/orbit.env
 sudo chown orbit:orbit /etc/orbit/orbit.env && sudo chmod 640 /etc/orbit/orbit.env
-sudoedit /etc/orbit/orbit.env       # CG_API_TIER/CG_API_KEY, LUNARCRUSH_API_KEY, FRED_API_KEY
+sudoedit /etc/orbit/orbit.env       # CG_API_TIER/CG_API_KEY, FRED_API_KEY
 ```
 
 Choose the provider tier and supported profile before the first collection.
@@ -89,24 +89,25 @@ sudo chmod 644 /opt/orbit/collection.profile
 
 Unauthenticated CoinGecko availability is provider-dependent. Do not assume
 that the legacy one-minute settings fit a Demo budget.
-LunarCrush supplies separate social context (Galaxy Score, sentiment and social dominance). FRED supplies macro
-observations with publication dates. Neither source changes the market signal
-reference or substitutes for missing crypto returns.
+FRED supplies macro observations with publication dates. The daily context feeds
+use no additional API key and do not enter the market signal calculations.
 
-The collector calls the [LunarCrush coins list](https://lunarcrush.com/en/developers)
-with one Bearer header. Keep the token in the service environment. On failure,
-inspect `status.lunarcrush` in the public snapshot. The numeric `http_status`,
-`attempted_at`, `last_success_at` and `retry_at` distinguish an unsuccessful
-attempt from a successful collection. No response body or token is logged.
-For HTTP 402, the private health report flags `lunarcrush-subscription`.
-Check the API entitlement of the account that owns the key under
-[Account and subscription](https://lunarcrush.com/settings). Orbit checks
-again after at least six hours and automatically resumes the configured
-cadence on success. A 401 or 403 pauses social requests for at least an
-hour. Check the key and access policy. For 429 wait for the next eligible collection.
-All HTTP failures respect longer Retry-After deadlines. Do not retry manually
-during a provider pause. Recovery requires a successful collection and
-nonzero coverage in Data sources. Invalid or ambiguous symbols are excluded.
+- [Alternative.me](https://alternative.me/crypto/fear-and-greed-index/) supplies a composite
+  Bitcoin index. Orbit requests 31 observations once per UTC date, retries failed
+  reads at most hourly and respects longer HTTP pauses. A missing date suppresses
+  the corresponding point change. The daily value expires at the UTC date boundary.
+  Keep the linked attribution adjacent to every display of this index.
+- [CoinGecko votes](https://docs.coingecko.com/demo/reference/coins-id) are sampled by
+  exact coin ID for bitcoin, ethereum, solana, chainlink and bittensor. Orbit attempts
+  one ID per timer tick, once per UTC date after successful price and global collection.
+  Accept the two percentages together only when they sum to 100 within rounding tolerance.
+  The timestamp records retrieval. Vote counts are unavailable. Readings expire
+  after 25 hours. A failed refresh withdraws the affected pair.
+- Check `status.alternative_me`, `status.coingecko_votes`, `fear_greed` and `votes`.
+  Five timer ticks may be needed after a cold start. A vote request receiving HTTP 429
+  respects the shared CoinGecko pause and defers further votes until at least
+  the next UTC day. The collector ignores retired provider settings. Deployment
+  never edits the secret file.
 
 ---
 
@@ -152,7 +153,7 @@ sudo systemctl reload apache2
 On the deployed site, open the Network tab in devtools: **every** request must
 target `orbit.l0g.fr` (HTML, `app.css`, `app.js`, `/data.json`, `/logos/*.png`).
 There must be no request to `coingecko.com`, `coin-images.coingecko.com`,
-`lunarcrush.com`, `googleapis.com`, or any other third party. The CSP
+`api.alternative.me`, `googleapis.com`, or any other third party. The CSP
 `connect-src 'self'` enforces this anyway.
 
 ---
@@ -161,16 +162,15 @@ There must be no request to `coingecko.com`, `coin-images.coingecko.com`,
 
 User traffic is decoupled from data providers:
 
-- Browsers never contact CoinGecko, LunarCrush or FRED.
+- Browsers never contact CoinGecko, Alternative.me or FRED.
 - 50,000 concurrent users read the same static `/data.json` and the same
   self-hosted `/logos/*.png`.
 - Provider call volume depends only on the systemd timer, not on traffic.
 
 Without a collection profile, the legacy settings (`ORBIT_TOP=500`, ~30 s timer) apply. Then one crypto-market
 refresh calls CoinGecko for 2 `coins/markets` pages, cached for 60 s by default. CoinGecko `global` is fetched
-at most every 120 s, LunarCrush at most every 900 s, and FRED at most every
-3600 s. That is at most 2.5 CoinGecko calls per minute on average at rest
-(108,000 calls per 30 days at that upper bound). The Demo monthly allowance
+at most every 120 s, and FRED at most every 3600 s. These two CoinGecko feeds alone
+can require 108,000 calls per 30 days, plus up to five vote calls per UTC day. The Demo monthly allowance
 cannot sustain that upper bound; do not enable a Demo key assuming minute limits
 alone are sufficient. This is not a
 guarantee against rate limits: check both minute limits and monthly credits on
@@ -209,7 +209,7 @@ becomes massive, put Cloudflare/Fastly/nginx cache in front of Apache to absorb
   its own refresh completes; an interrupted enrichment stage cannot hide the new
   crypto prices. This adds no provider request and leaves the crypto TTL unchanged.
 - **Slow-source TTLs**: `ORBIT_GLOBAL_REFRESH_SEC` (default 120),
-  `ORBIT_SOCIAL_REFRESH_SEC` (default 900), `ORBIT_MACRO_REFRESH_SEC`
+  `ORBIT_MACRO_REFRESH_SEC`
   (default 3600). Non-due sources are reused from the previous snapshot.
 - **Depth**: `ORBIT_TOP` (universe) and `ORBIT_SPARK_TOP` (coins with sparkline)
   in `orbit.env`. The larger it is, the heavier `orbit.json` gets.
@@ -282,7 +282,7 @@ tabs or rollback entry pages may still refer to them.
 - Unprivileged and strongly sandboxed builder (ProtectSystem=strict,
   MemoryDenyWriteExecute, SystemCallFilter, a single writable path), HTTPS-only,
   logo host allowlist, bounded response size, atomic writes.
-- FRED/LunarCrush/CoinGecko keys live in `/etc/orbit/orbit.env` (640), injected
+- FRED/CoinGecko keys live in `/etc/orbit/orbit.env` (640), injected
   by systemd, never on disk where the front can access them.
 
 ## Coordinated collector and documentation release
@@ -370,7 +370,7 @@ systemctl is-enabled orbit-xstocks.timer
 ```
 
 `inactive` / `not-found` are expected, with a nonzero command exit status.
-The crypto timer, provider environment, macro and social settings are preserved.
+The crypto timer, provider environment, macro settings are preserved.
 Validate both minute limits and monthly credits for the actual CoinGecko plan.
 
 ## CoinGecko HTTP 429 recovery
@@ -454,11 +454,15 @@ are preserved. Later releases preserve the profile even without `--demo-250`.
 Use the printed activation rollback to remove it and restore prior behavior;
 older rollback manifests that do not track the profile are refused while it exists.
 
-The schedule uses approximately 9,672 calls in 31 days (8,928 market + 744 global),
+The schedule uses approximately 9,827 calls in 31 days (8,928 market + 744 global + 155 vote requests),
 before manual/additional calls. [CoinGecko lists 10,000 monthly Demo calls](https://www.coingecko.com/en/api/pricing).
 All Demo requests reserve one entry before the network call in
 `/var/lib/orbit/.coingecko-budget.json`, protected by a process lock. The private
-ledger contains only the UTC month and request count. Failed requests count
+ledger contains only the UTC month and request count. Optional vote calls must leave
+enough credits for all remaining market and global requests plus 96 calls.
+If necessary, votes pause until the next UTC day and the reserve is checked again.
+The conservative health projection includes five calls for each remaining UTC date.
+Failed requests count
 conservatively. At 10,000, CoinGecko requests stop until the next UTC month;
 the interface reports the budget and data unavailability.
 
@@ -509,3 +513,59 @@ elsewhere or before ledger creation. The five-minute cadence is unchanged.
 
 `orbit_health.py` is backed up and restored with the collector. Private ledger
 and health reports are not copied into public release assets.
+
+## Private Bluesky pilot
+
+`scripts/deploy_sentiment.py --revision <full SHA>` runs read-only checks for
+the normal release and separate pilot. Run with `--apply` as administrator to
+activate both. The optional `--install-client` flag permits installation of
+Debian's `python3-websockets` package if missing, with upgrades and removals
+disabled. The quote builder remains standard-library only. The wrapper validates
+the unit, uses the standard backed-up release procedure, and only then enables
+`orbit-bluesky.service`. A later pilot failure does not roll back a verified
+market release. A conflicting unit, override or modified script blocks activation.
+
+The [Jetstream v2](https://github.com/bluesky-social/bps-website/blob/main/docs/jetstream.mdx)
+consumer receives public post commits. It has a dynamic systemd identity, no
+provider credentials, no access to the snapshot directory or web root, a 128 MiB
+memory limit and a 25% CPU quota. Readiness requires a valid fresh event.
+The feed includes posts outside the sample. Check received byte counts for
+bandwidth consumption. The service reconnects with delays up to five minutes.
+Short interruptions resume from the last sequence. Longer gaps are left visible.
+It stops after 14 consecutive 24-hour windows from the first service launch.
+Reboots and subsequent invocations preserve that deadline.
+
+```bash
+systemctl show orbit-bluesky.service -p ActiveState -p StatusText
+python3 scripts/verify_collection.py --sentiment
+sudo python3 -m json.tool /var/lib/orbit-bluesky/report.json
+```
+
+The report and checkpoint are private (0600). A checkpoint contains keyed
+digests for deduplication, record changes and author counts in the current
+window. The key rotates every 24 hours. Raw text, record keys, handles and
+author identifiers are never written. Updates and deletes revise the open
+window. Completed windows retain aggregates only. Inspect the aggregate
+report alone. No browser or public snapshot reads either file.
+
+BTC, ETH, SOL, LINK, TAO, XRP, DOGE, ADA, AAVE and UNI are the fixed sample.
+Ambiguous tickers require a cashtag. The local English and French keyword
+rules abstain on ambiguous, multi-asset and unrecognized opinions. Promotions
+and lists of more than three assets are filtered. A repeated normalized text
+counts once for tone. Authors with conflicting views or over ten posts on
+one asset are excluded from its directional balance. Each remaining author
+counts once. Share is the fraction of tracked asset mentions. Relative mentions
+use the median of seven preceding covered windows with a nonzero baseline.
+
+Each window reports counts, errors, traffic, process CPU seconds and peak
+resident memory (KiB on Linux). Coverage requires at least 90% active time
+and no overflow above 20,000 retained matches per window. A private balance
+requires 30 distinct classified authors for that asset in a covered window.
+It is the bullish minus bearish count divided by all classified authors.
+These gates measure availability. Classification accuracy requires a separate
+review. No automatic publication or signal-journal insertion occurs at expiry.
+
+To stop the experiment independently, including before a full rollback, run
+`sudo systemctl disable --now orbit-bluesky.service`. Use the printed
+collector rollback command for the coordinated snapshot and front release.
+Keep the private checkpoint intact so a restart cannot extend the pilot.

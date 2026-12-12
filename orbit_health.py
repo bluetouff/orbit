@@ -49,7 +49,7 @@ def budget_projection(path, now):
     end = (date.replace(day=1) + dt.timedelta(days=32)).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     seconds = max(0, end.timestamp() - now)
     # Future scheduled requests, not an extrapolation of an unknown start date.
-    projected = calls + math.ceil(seconds / 300) + math.ceil(seconds / 3600)
+    projected = calls + math.ceil(seconds / 300) + math.ceil(seconds / 3600) + 5 * math.ceil(seconds / 86400)
     result.update(calls=calls, remaining=10000-calls, projected_calls=projected,
                   state='exhausted' if calls >= 10000 else 'at-risk' if projected >= 10000 else 'low-margin' if projected > 9500 else 'ok')
     return result
@@ -76,13 +76,10 @@ def assess(snapshot, now=None, budget=None, failure=None):
     if len(coins) < 20 or recent < math.ceil(len(coins)*.9) or not any(c.get('id') == 'bitcoin' and current(c) for c in coins):
         issues.append('quote-coverage-insufficient')
     state = 'critical' if issues else 'ok'
-    for key in ('coingecko_global', 'fred', 'lunarcrush'):
+    for key in ('coingecko_global', 'fred', 'alternative_me', 'coingecko_votes'):
         context = (snapshot.get('status') or {}).get(key) or {}
-        if context.get('enabled') is not False and context.get('ok') is False:
-            if key == 'lunarcrush' and context.get('http_status') == 402:
-                issues.append('lunarcrush-subscription')
-            else:
-                issues.append(key + '-unavailable')
+        if context.get('enabled') is not False and (context.get('ok') is False or context.get('partial')):
+            issues.append(key + ('-partial' if context.get('ok') else '-unavailable'))
             if state == 'ok':
                 state = 'warning'
     if budget and budget['state'] != 'ok':

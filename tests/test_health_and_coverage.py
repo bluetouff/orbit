@@ -33,7 +33,7 @@ class CoverageTests(unittest.TestCase):
 
     def test_partial_success_retains_whole_previous_universe_and_its_dates(self):
         previous = {'coins': universe(40), 'status': {'coingecko_markets': {'ok': True, 'fetched_at': '2025-12-31T23:40:00Z', 'policy': 'demo-250-v1'}}}
-        with tempfile.TemporaryDirectory() as tmp, patch.object(b, 'OUT_DIR', tmp), patch.object(b, 'LOGO_DIR', tmp), patch.object(b, 'PROFILE', 'demo-250-v1'), patch.object(b, 'TOP', 250), patch.object(b.time, 'time', return_value=NOW), patch.object(b, 'load_previous', return_value=previous), patch.object(b, 'get_markets', return_value=universe(1)), patch.object(b, 'LUNAR_KEY', ''), patch.object(b, 'FRED_KEY', ''), patch.object(b, 'cg', return_value={}):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(b, 'OUT_DIR', tmp), patch.object(b, 'LOGO_DIR', tmp), patch.object(b, 'PROFILE', 'demo-250-v1'), patch.object(b, 'TOP', 250), patch.object(b.time, 'time', return_value=NOW), patch.object(b, 'load_previous', return_value=previous), patch.object(b, 'get_markets', return_value=universe(1)), patch.object(b, 'get_context', return_value=({}, {})), patch.object(b, 'FRED_KEY', ''), patch.object(b, 'cg', return_value={}):
             b.build()
             data = json.loads((Path(tmp)/'orbit.json').read_text())
         self.assertEqual(len(data['coins']), 40)
@@ -41,13 +41,6 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual(data['status']['coingecko_markets']['last_success_at'], previous['status']['coingecko_markets']['fetched_at'])
         self.assertFalse(data['status']['coingecko_markets']['ok'])
         self.assertEqual(data['status']['coingecko_markets']['error'], 'MarketCoverageError')
-
-    def test_malformed_social_is_an_isolated_failure(self):
-        for payload in [[], None, {'data': None}, {'data':[None]}, {'data':[{'symbol':1}]}]:
-            with patch.object(b, 'LUNAR_KEY', 'synthetic-test-only'), patch.object(b, 'fetch', return_value=payload):
-                social,status=b.get_social()
-            self.assertEqual(social,{})
-            self.assertFalse(status['ok'])
 
     def test_nonfinite_macro_is_unavailable_and_partial_series_not_healthy(self):
         for value in ['NaN','Infinity','-Infinity',True,'1e999','bad']:
@@ -67,7 +60,7 @@ class CoverageTests(unittest.TestCase):
             self.assertEqual(file.read_text(),'{"previous":true}')
 
     def test_private_health_write_failure_does_not_misreport_publication(self):
-        with tempfile.TemporaryDirectory() as tmp,patch.object(b,'OUT_DIR',tmp),patch.object(b,'LOGO_DIR',tmp),patch.object(b,'TOP',40),patch.object(b,'load_previous',return_value={}),patch.object(b,'get_markets',return_value=universe()),patch.object(b,'LUNAR_KEY',''),patch.object(b,'FRED_KEY',''),patch.object(b,'cg',return_value={}),patch.object(b.orbit_health,'record',side_effect=OSError('private report')),contextlib.redirect_stderr(io.StringIO()) as output:
+        with tempfile.TemporaryDirectory() as tmp,patch.object(b,'OUT_DIR',tmp),patch.object(b,'LOGO_DIR',tmp),patch.object(b,'TOP',40),patch.object(b,'load_previous',return_value={}),patch.object(b,'get_markets',return_value=universe()),patch.object(b, 'get_context', return_value=({}, {})),patch.object(b,'FRED_KEY',''),patch.object(b,'cg',return_value={}),patch.object(b.orbit_health,'record',side_effect=OSError('private report')),contextlib.redirect_stderr(io.StringIO()) as output:
             b.build()
             self.assertEqual(len(json.loads((Path(tmp)/'orbit.json').read_text())['coins']),40)
             self.assertIn('health-report-failed',output.getvalue())
@@ -75,14 +68,14 @@ class CoverageTests(unittest.TestCase):
 
 
 class HealthTests(unittest.TestCase):
-    def test_subscription_block_is_separate_from_crypto_outage_and_clears_on_recovery(self):
+    def test_index_failure_is_separate_from_crypto_outage_and_clears_on_recovery(self):
         snapshot = {'coins': universe(), 'status': {
             'coingecko_markets': {'policy': 'demo-250-v1', 'ok': True, 'fetched_at': '2026-01-01T00:00:00Z'},
-            'lunarcrush': {'enabled': True, 'ok': False, 'http_status': 402}}}
+            'alternative_me': {'enabled': True, 'ok': False, 'http_status': 503}}}
         report = health.assess(snapshot, NOW)
-        self.assertEqual((report['state'], report['issues']), ('warning', ['lunarcrush-subscription']))
+        self.assertEqual((report['state'], report['issues']), ('warning', ['alternative_me-unavailable']))
         self.assertEqual(health.assess(snapshot, NOW+421)['state'], 'critical')
-        snapshot['status']['lunarcrush'] = {'enabled': True, 'ok': True}
+        snapshot['status']['alternative_me'] = {'enabled': True, 'ok': True}
         self.assertEqual(health.assess(snapshot, NOW)['state'], 'ok')
 
     def test_projection_uses_actual_reservations_plus_future_schedule_not_fake_history(self):
@@ -91,7 +84,7 @@ class HealthTests(unittest.TestCase):
             self.assertIsNone(health.budget_projection(ledger,NOW)['calls'])
             ledger.write_text(json.dumps({'month':'2026-01','calls':0}))
             result=health.budget_projection(ledger,NOW)
-            self.assertEqual(result['projected_calls'],9672)
+            self.assertEqual(result['projected_calls'],9827)
             self.assertEqual(result['state'],'low-margin')
             ledger.write_text(json.dumps({'month':'2026-01','calls':10000}))
             self.assertEqual(health.budget_projection(ledger,NOW)['state'],'exhausted')

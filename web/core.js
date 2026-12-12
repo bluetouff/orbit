@@ -31,6 +31,13 @@
   function time(v) { const n = typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(v) ? Date.parse(v) : NaN; return Number.isFinite(n) ? n : null; }
   const isXstock = c => c?.asset_type==='xstock'||/(?:^kraken-|xstocks?$)/i.test(c?.id||'')||/\bxstocks?\b/i.test(c?.name||'');
   const assetSource = () => 'coingecko_markets';
+  const VOTE_ASSETS=Object.freeze({bitcoin:'BTC',ethereum:'ETH',solana:'SOL',chainlink:'LINK',bittensor:'TAO'});
+  function currentVote(snapshot,id,now=Date.now()){
+    const row=snapshot?.votes?.get(id);
+    if(!row||snapshot.status.coingecko_votes?.ok!==true)return null;
+    const age=now-time(row.fetched_at);
+    return age>=-60000&&age<=90000000?row:null;
+  }
   function normalizeSnapshot(d) {
     if (!d || !Array.isArray(d.coins)) throw new Error('Invalid snapshot');
     const ids = new Set(), coins = [];
@@ -50,8 +57,6 @@
       o.price_source='coingecko';
       o.market_cap_rank=num(c.market_cap_rank,1,1000000);
       for (const k of Object.values(TF)) o[k]=num(c[k],-100,100000);
-      for (const k of ['galaxy_score','sentiment','social_dominance']) o[k]=num(c[k],0,100);
-      o.social_source=text(c.social_source,40);
       o.last_updated=time(c.last_updated)!==null?text(c.last_updated,40):null;
       o.observationInvalid=c.last_updated!=null&&o.last_updated===null;
       o.spark=Array.isArray(c.spark)?c.spark.slice(0,240).map(v=>num(v,0)).filter(v=>v!==null):[];
@@ -59,7 +64,7 @@
     }
     if (!coins.length) throw new Error('No valid market data');
     const status={};
-    for (const key of ['coingecko_markets','coingecko_global','lunarcrush','fred']) {
+    for (const key of ['coingecko_markets','coingecko_global','alternative_me','coingecko_votes','fred']) {
       const s=d.status?.[key];
       if (!s || typeof s!=='object') continue;
       status[key]={ok:s.ok===true,enabled:s.enabled!==false,reused:s.reused===true,
@@ -75,8 +80,18 @@
       const m=d.macro?.[key],value=num(m?.value,-100000,100000);
       if (value!==null) macro[key]={value,change:num(m.change),date:/^\d{4}-\d{2}-\d{2}$/.test(m.date)?m.date:null};
     }
+    const votes=new Map();
+    for(const id of Object.keys(VOTE_ASSETS)){
+      const row=d.votes?.[id];
+      if(row?.ok===true&&time(row.fetched_at)!==null&&[row.up,row.down].every(v=>Number.isFinite(v)&&v>=0&&v<=100)
+        &&Math.abs(row.up+row.down-100)<=.010001)votes.set(id,{up:row.up,down:row.down,fetched_at:row.fetched_at});
+    }
+    const index=d.fear_greed,delta=v=>Number.isInteger(v)&&index.value-v>=0&&index.value-v<=100?v:null;
+    const fear=Number.isInteger(index?.value)&&index.value>=0&&index.value<=100&&time(index.observed_at)!==null
+      &&['Extreme Fear','Fear','Neutral','Greed','Extreme Greed'].includes(index.label)?
+      {value:index.value,label:index.label,observed_at:index.observed_at,week:delta(index.change_7d),month:delta(index.change_30d)}:null;
     const g=d.global;
-    return {coins,status,macro,indicators:normalizeIndicators(d.indicators,status.coingecko_markets),snapshot:time(d.snapshot)!==null?d.snapshot:null,
+    return {coins,status,macro,fear,votes,indicators:normalizeIndicators(d.indicators,status.coingecko_markets),snapshot:time(d.snapshot)!==null?d.snapshot:null,
       global:{cap:num(g?.total_market_cap?.usd,0),change:num(g?.market_cap_change_percentage_24h_usd,-100,100),
         btc:num(g?.market_cap_percentage?.btc,0,100)}};
   }
@@ -149,12 +164,17 @@
     const ms=time(stamp), age=ms===null?null:now-ms;
     // Explicit supported profile only. Arbitrary provider TTLs grant no extension.
     const demo=s?.policy==='demo-250-v1';
-    const ttl={coingecko_markets:demo?420:180,coingecko_global:demo?3720:600,lunarcrush:1800,fred:7200}[key];
+    const ttl={coingecko_markets:demo?420:180,coingecko_global:demo?3720:600,alternative_me:90000,coingecko_votes:90000,fred:7200}[key];
     let kind='current';
     if (s?.enabled===false) kind='disabled';
     else if (s?.ok===false) kind='unavailable';
     else if (age===null) kind='unknown';
     else if (age < -60000 || age > ttl*1000) kind='stale';
+    if(kind==='current'&&key==='alternative_me'){
+      const ms=time(snapshot.fear?.observed_at);
+      if(ms===null||ms>now+60000||Math.floor(ms/86400000)!==Math.floor(now/86400000))kind='stale';
+    }
+    if(kind==='current'&&key==='coingecko_votes'&&!Object.keys(VOTE_ASSETS).some(id=>currentVote(snapshot,id,now)))kind='stale';
     return {kind,age,stamp,usable:kind==='current',reused:!!s?.reused};
   }
   function stats(values) {
@@ -353,5 +373,5 @@
     const logo=hasLogo?Math.max(0,Math.min(iw*.53,ih-font-gap,ih*.58)):0;
     return {pad,font:hasLogo?font:Math.min(iw/6.5,ih*.45),logo,gap};
   }
-  return {TF,ID,MAX_FAV,MIN_PEERS,DEFAULTS,ROTATIONS,PATTERNS,HISTORY,breadth,activityPattern,pairCorrelation,dailyRange,REFERENCE_REVIEW,REFERENCE_SOURCES,referenceGroup,sortedCoins,text,num,time,isXstock,assetSource,quoteState,normalizeSnapshot,sourceState,stats,analyze,settings,importWatchlist,mergeWatchlist,squarify,tileContent};
+  return {TF,ID,VOTE_ASSETS,currentVote,MAX_FAV,MIN_PEERS,DEFAULTS,ROTATIONS,PATTERNS,HISTORY,breadth,activityPattern,pairCorrelation,dailyRange,REFERENCE_REVIEW,REFERENCE_SOURCES,referenceGroup,sortedCoins,text,num,time,isXstock,assetSource,quoteState,normalizeSnapshot,sourceState,stats,analyze,settings,importWatchlist,mergeWatchlist,squarify,tileContent};
 });
