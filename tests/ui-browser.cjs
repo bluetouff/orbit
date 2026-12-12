@@ -5,6 +5,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
 const {spawn}=require('node:child_process');
 const C=require('../web/core.js');
+const radarFixture=require('./radar-fixture.cjs');
 
 async function main(){
   const tmp=await fs.mkdtemp(path.join(os.tmpdir(),'orbit-ui-fixture-'));
@@ -39,8 +40,9 @@ async function main(){
           {kind:'recovering',horizon:7,n:0,median:null,worst:null,market:null,wins:0,losses:0,missed:0,pending:11}]};
       const example={kind:'recovering',scope:'all',hours:24,n:20,missed:4,nextDue:null,grade:'weakened',
         median:-2,btc:2,control:3,edge:-5,worst:-7,wins:4,falseSignals:16,recentFalse:8};
+      const {seal,radar}=radarFixture(stamp);
       indicators.research={version:1,observed:stamp,since:indicators.since,sequence:108,hash:'e'.repeat(64),
-        seals:[{day:'2020-01-01',seq:72,hash:'d'.repeat(64),collections:80,gaps:2,events:{recovering:20}}],recovery:null,
+        seals:[seal],radar,recovery:{start:radar.wave.start,total:51,first:['test-2'],recovered:radar.wave.hits[0].start},
         macro:{generated:stamp,received:stamp,indices:{us:{value:40,tone:'moderate',observed:stamp,published:stamp,retrieved:stamp,nominal:true}}},
         windows:[example,{...example,scope:'us/moderate'},{kind:'volume',hours:1,scope:'all',n:1,missed:0,grade:'building',nextDue:null}]};
       const daily=cold?{ok:false,http_status:503,attempted_at:stamp}:{ok:true,fetched_at:stamp};
@@ -124,7 +126,7 @@ async function main(){
       await page.locator('[data-lang="'+lang+'"]').click();
       for(const width of [320,390,768,1440]){
         await page.setViewportSize({width,height:800});
-        for(const view of ['rotation','risk','sentiment','journal','research']){
+        for(const view of ['rotation','risk','sentiment','journal','research','radar']){
           await page.locator('[data-insight="'+view+'"]').click();
           const dialog=page.locator('#insightDialog');
           await dialog.waitFor();
@@ -143,6 +145,48 @@ async function main(){
             await page.locator('#riskPair').selectOption('tether');
             await page.locator('#horizon-90').click();assert.match(await dialog.innerText(),/1[,.]30/);
             await page.locator('#horizon-30').click();
+          }
+          if(view==='radar'){
+            assert.match(await dialog.innerText(),lang==='fr'?/Hausse généralisée/:/Broad advance/);
+            assert.match(await dialog.innerText(),lang==='fr'?/Faux départ/:/False start/);
+            assert.match(await dialog.innerText(),/1[.,]25%/);
+            for(const view of ['sectors','changes','replay','report']){
+              await page.locator('#radar-'+view).click();
+              assert.ok(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth),'overflow '+lang+' '+view+' '+width);
+              if(view==='sectors'){
+                assert.equal(await dialog.locator('.radar-row').count(),7);
+                assert.match(await dialog.innerText(),/↑ 6/);
+              }
+              if(view==='changes'){
+                assert.match(await dialog.innerText(),/Bitcoin/);
+                assert.match(await dialog.innerText(),/0[,.]00%/);
+                assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('orbit.visit.v1')).rows.map(r=>r.id)),['bitcoin','tether']);
+              }
+              if(view==='replay'){
+                assert.match(await dialog.innerText(),/past-only/);
+                assert.doesNotMatch(await dialog.innerText(),/Test 2/);
+                await page.locator('#radar-choice').selectOption('replay/72');
+                assert.match(await dialog.innerText(),lang==='fr'?/Aucun relevé sectoriel/:/Sector data unavailable/);
+                assert.equal(await dialog.locator('.radar-summary').count(),0);
+              }
+              if(view==='report'){
+                assert.match(await dialog.innerText(),lang==='fr'?/provisoire/:/provisional/);
+                await page.locator('#radar-choice').selectOption({index:1});
+                assert.match(await dialog.innerText(),lang==='fr'?/80 relevés/:/80 observations/);
+                assert.match(page.url(),/#report\/\d{4}-\d{2}-\d{2}$/);
+                if(width===390){
+                  const download=page.waitForEvent('download');
+                  await dialog.locator('.seal-links button').click();
+                  const file=await download;
+                  assert.ok(file.suggestedFilename().endsWith('-'+lang+'.md'));
+                  const content=await fs.readFile(await file.path(),'utf8');
+                  assert.ok(content.includes('d'.repeat(64))&&content.includes('https://orbit.l0g.fr/#report/'));
+                  assert.ok(!content.includes('tether'));
+                }
+              }
+              if(width===320&&lang==='fr')await dialog.screenshot({path:path.join(screenshots,'radar-'+view+'-fr.png')});
+            }
+            await page.locator('#radar-radar').click();
           }
           if(view==='research'){
             assert.match(await dialog.locator('.resilience').first().innerText(),/T3/);
@@ -213,6 +257,14 @@ async function main(){
         await page.keyboard.press('Escape');await page.keyboard.press('Escape');
       }
     }
+    await page.locator('[data-insight="radar"]').click();
+    await page.locator('#radar-changes').click();
+    await page.locator('#radar-privacy').click();
+    await page.reload();await page.waitForFunction(()=>state.snapshot);
+    assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('orbit.visit.v1'))),{disabled:true});
+    await page.locator('#radar-privacy').click();
+    assert.match(await page.locator('#insightDialog').innerText(),/First observation saved/);
+    await page.keyboard.press('Escape');
     fail=true;await page.evaluate(()=>refresh());assert.match(await page.locator('#connectionStatus').textContent(),/interrupted/);
     fail=false;stale=true;
     // Reload clears the in-memory previous snapshot so stale source handling is tested directly.
@@ -222,6 +274,9 @@ async function main(){
     assert.match(await page.locator('#assetRows').textContent(),/Unavailable/);
     await page.locator('[data-insight="journal"]').click();
     assert.match(await page.locator('#insightContent').innerText(),/tracking unavailable/);await page.keyboard.press('Escape');
+    await page.locator('[data-insight="radar"]').click();
+    assert.match(await page.locator('#insightContent').innerText(),/Radar data unavailable/);
+    await page.keyboard.press('Escape');
     stale=false;await page.evaluate(()=>refresh());assert.equal(await page.evaluate(()=>state.analysis.current),true);
     assert.deepEqual(await context.cookies(),[]);assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
     console.log('PASS: browser FR/EN, 320/390/768/1440, list/search/sort, reference, filter, keyboard, import/export, persistence, outage and recovery, no third-party calls.');

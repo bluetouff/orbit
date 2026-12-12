@@ -68,7 +68,8 @@ def context_summary(data, now):
             f"CoinGecko votes {len(covered)}/5 ({', '.join(covered) or 'unavailable'}).")
 
 
-def verify(timeout=900, interval=30, research=False):
+def verify(timeout=900, interval=30, research=False, radar=False):
+    research = research or radar
     deadline = time.monotonic() + timeout
     previous, advances = {}, {'coingecko_markets': 0}
     last = None
@@ -80,6 +81,8 @@ def verify(timeout=900, interval=30, research=False):
             report = block.get('research')
             if not report or not valid_indicators(block, data['status']['coingecko_markets']):
                 raise CollectionError('Missing or invalid research data')
+            if radar and not report.get('radar'):
+                raise CollectionError('Missing radar data')
             if last:
                 if (report['sequence'] < last['sequence']
                         or (report['sequence'] == last['sequence']) != (report['hash'] == last['hash'])):
@@ -99,6 +102,11 @@ def verify(timeout=900, interval=30, research=False):
             if research:
                 coverage = len((last['macro'] or {}).get('indices', {}))
                 print(f"Research v1: two advances, {len(last['ranks'])} ranked, l0g {coverage}/5, SHA-256 {last['hash']}")
+            if radar:
+                data_radar = last['radar']
+                count = sum(s['rank'] is not None for s in data_radar['sectors'])
+                print(f"Radar v1: {count}/7 baskets ranked, {len(data_radar['hours'])} hourly replays, "
+                      f"{len(data_radar['reports'])} closed reports.")
             print('PASS: crypto collection renewed twice; crypto-only public feed confirmed.')
             return data
         remaining = deadline - time.monotonic()
@@ -109,11 +117,12 @@ def verify(timeout=900, interval=30, research=False):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--radar', action='store_true', help='Require the research ledger and radar on each collection')
     parser.add_argument('--research', action='store_true', help='Require two advances of the public research ledger')
     parser.add_argument('--sentiment', action='store_true', help='Report daily coverage independently from market health')
     args = parser.parse_args()
     try:
-        snapshot = verify(research=args.research)
+        snapshot = verify(research=args.research, radar=args.radar)
         if args.sentiment:
             print(context_summary(snapshot, time.time()))
     except Exception as error:

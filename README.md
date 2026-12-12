@@ -16,6 +16,7 @@ no client-side secret, self-hosted logos.**
 ```text
 build_snapshot.py            builder (stdlib only): APIs -> /var/lib/orbit/orbit.json + logos
 orbit_indicators.py          private daily statistics and tracked signal outcomes
+orbit_radar.py               regimes, baskets, reversals, hourly replay and UTC reports
 orbit_research.py            prospective cohorts, dated macro context and private evidence
 env.example                  template for /etc/orbit/orbit.env
 web/
@@ -26,6 +27,7 @@ web/
   orbit.svg                  local favicon + brand mark
   app.css                    styles
   core.js                    normalization, source freshness, signal math, import and layout
+  radar.js                   Radar views, archive links and local visit comparison
   app.js                     UI (reads ./data.json + ./logos/, 30-45 s refresh)
   icons/                     locally vendored Lucide icons and upstream license
   data.json                  local snapshot link (generated, never committed)
@@ -188,6 +190,26 @@ documents the return horizons and `last_updated` field. This field is an upstrea
 update timestamp, not proof that every constituent exchange traded at that moment.
 There is no backtest or independently calibrated predictive-confidence score.
 
+## Orbit Radar
+
+[Market](https://orbit.l0g.fr/#radar) shows breadth, dispersion and first
+BTC-relative crossings after widespread weakness. [Sectors](https://orbit.l0g.fr/#sectors)
+ranks seven disjoint samples of 48 assets in total. See the [rules and membership](web/docs/en/index.html#radar).
+[Visit comparison](https://orbit.l0g.fr/#changes) retains one local snapshot
+of watchlist IDs, USD prices, timestamps and signals in `orbit.visit.v1`.
+Clearing and disabling it leaves only an opt-out flag. No watchlist data
+is included in the public ledger or report downloads.
+
+The additive `indicators.research.radar` v1 block carries `market`, `sectors`,
+`wave`, `hours`, `preview` and `reports`. Missing historical fields stay
+unavailable. [Replay](https://orbit.l0g.fr/#replay) links to a recorded sequence
+with `#replay/SEQ` for the preceding 24 closed UTC hours and the last 30 archived
+days. [Daily reports](https://orbit.l0g.fr/#report) use `#report/YYYY-MM-DD`
+for closed days with French and English Markdown exports. A day seal covers
+the ledger through its final record, including recorded failures. The closing
+market observation can have a different hash. The current preview remains
+provisional. No external publication or additional provider requests are made.
+
 ## Orbit Research API
 
 [Orbit Research](https://orbit.l0g.fr/#research) reads `indicators.research` version 1 from
@@ -230,6 +252,8 @@ rejects stale market data. No credentials, account, SQL or local database needed
 node --test tests/*.test.cjs
 python3 -m unittest discover -s tests -p 'test_*.py'
 node --check web/core.js
+node --check web/insights.js
+node --check web/radar.js
 node --check web/app.js
 node --check web/i18n.js
 ```

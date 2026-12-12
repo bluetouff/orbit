@@ -90,6 +90,7 @@ function render(){
   const missing=state.view==='fav'?state.selected.size-sourceCoins().length:0;
   $('mapSummary').textContent=t(list.length===1?'{n} asset':'{n} assets',{n:list.length})+(missing?t(' · {n} unavailable',{n:missing}):'')+(returns.length?t(' · mean {value}',{value:pct(returns.reduce((a,b)=>a+b,0)/returns.length)})+' '+displayBase():'');
   $('periodCaption').textContent=t('{period} performance · {base}',{period:t(periods[state.settings.tf]),base:displayBase()});
+  OrbitRadar.visit();
   renderBreadth();
   if($('insightDialog').open)renderInsight();
   renderSources();renderMarketContext();renderSignals();renderAssetList();drawMap();renderSelection();

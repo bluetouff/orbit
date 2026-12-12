@@ -52,6 +52,14 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual((self.install / 'build_snapshot.py').read_bytes(), self.old)
         self.assertFalse((self.install / 'validate_snapshot.py').exists())
 
+    def test_previous_manifest_only_after_radar_rollback(self):
+        backup, record = release.create_backup(REV)
+        del record['files']['orbit_radar.py']
+        release.check_restore(backup, record)
+        self.activate_files()
+        with self.assertRaisesRegex(ValueError, 'radar release'):
+            release.check_restore(backup, record)
+
     def test_tampered_backup_and_newer_collector_block_all_restoration(self):
         backup, record = release.create_backup(REV)
         self.activate_files()
@@ -248,6 +256,9 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(release.CollectionNotReady, 'research ledger'):
             check(now.timestamp() - 1)
         data['indicators']['research'] = {'version': 1}
+        with self.assertRaisesRegex(release.CollectionNotReady, 'radar data'):
+            check(now.timestamp() - 1)
+        data['indicators']['research']['radar'] = {'version': 1}
         with self.assertRaisesRegex(release.CollectionNotReady, 'Public indicator snapshot differs'):
             check(now.timestamp() - 1, b'{}')
         check(now.timestamp() - 1)

@@ -21,7 +21,7 @@ CoinGecko CDN.
         ^   ^
         |   | Alias /logos  (read-only, long cache)
         | Alias /data.json (read-only, 20 s cache + stale)
-  Apache 443 --> /var/www/html/orbit/{index.html,app.css,core.js,app.js,icons/}
+  Apache 443 --> /var/www/html/orbit/{index.html,app.css,i18n.js,core.js,insights.js,radar.js,app.js,icons/}
 ```
 
 Repository layout: `web/` (static front), `deploy/` (service, timer, vhost),
@@ -48,6 +48,7 @@ sudo install -o root -g root -m 0755 build_snapshot.py /opt/orbit/
 sudo install -o root -g root -m 0644 orbit_health.py /opt/orbit/
 sudo install -o root -g root -m 0644 orbit_indicators.py /opt/orbit/
 sudo install -o root -g root -m 0644 orbit_research.py /opt/orbit/
+sudo install -o root -g root -m 0644 orbit_radar.py /opt/orbit/
 sudo install -o root -g root -m 0755 scripts/validate_snapshot.py /opt/orbit/validate_snapshot.py
 
 sudo install -d -m 755 /var/www/html/orbit
@@ -55,6 +56,7 @@ sudo install -o root -g root -m 0644 web/index.html /var/www/html/orbit/index.ht
 sudo install -o root -g root -m 0644 web/app.css    /var/www/html/orbit/app.css
 sudo install -o root -g root -m 0644 web/core.js    /var/www/html/orbit/core.js
 sudo install -o root -g root -m 0644 web/insights.js /var/www/html/orbit/insights.js
+sudo install -o root -g root -m 0644 web/radar.js    /var/www/html/orbit/radar.js
 sudo install -o root -g root -m 0644 web/i18n.js    /var/www/html/orbit/i18n.js
 sudo install -o root -g root -m 0644 web/app.js     /var/www/html/orbit/app.js
 sudo install -d -m 755 /var/www/html/orbit/icons
@@ -343,15 +345,27 @@ Unavailable context does not block quotes. No new CoinGecko call is made.
 After activation, run from the repository root.
 
 ```bash
-python3 scripts/verify_collection.py --research --sentiment
+python3 scripts/verify_collection.py --research --radar --sentiment
 sudo /usr/bin/python3 -B -m scripts.research_report
 ```
 
-The public check requires two distinct market and ledger advances. The
+The public check requires two distinct market and ledger advances and validates
+the Radar block on each read. Zero reports before the first UTC close and zero
+hours before the first hour boundary are valid. No extra service or provider
+calls are required. The collector resumes a running wave from actual earlier
+ledger inputs and never changes historical records. Pre-Radar replay shows
+only previously recorded signals. Closed reports and hourly observations are
+cached in the private SQLite metadata. Monitor response size against the 6 MB limit.
+
+For a private replay at an exact timestamp add `--at 2026-12-12T19:00:00Z`
+to the read-only check. The result uses the latest observation within ten
+minutes at or before that time, or null if none exists. Include the timezone.
+
+The two-advance check reads only the public snapshot. The
 private read-only check streams and verifies the entire chain and daily
 counts. Add `--anchor HEX_DIGEST` for a previously recorded public fingerprint
 or `--day YYYY-MM-DD` for a private daily breakdown. A rollback leaves the
-store in place. The former collector does not write new research frames.
+store in place. Earlier collectors can only record fields available in their own version.
 
 The Demo postflight requires a versioned indicator block matched to the
 market fetch. On subsequent local statistics failures the collector logs

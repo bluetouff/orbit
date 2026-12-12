@@ -64,8 +64,17 @@ async function main(){
     assert.equal(await page.locator('code').filter({hasText:'orbit.locale.v1'}).count(),1);
     await page.locator('[data-lang="en"]').click();assert.match(await page.locator('h1').textContent(),/Clear terms/);
     assert.deepEqual(await context.cookies(),[]);
-    const stored=await page.evaluate(()=>({keys:Object.keys(localStorage).sort(),session:Object.keys(sessionStorage)}));
-    assert.deepEqual(stored.keys,['orbit.favs.v1','orbit.locale.v1','orbit.settings.v2']);assert.deepEqual(stored.session,[]);
+    assert.equal(await page.locator('code').filter({hasText:'orbit.visit.v1'}).count(),1);
+    const stored=await page.evaluate(()=>({keys:Object.keys(localStorage).sort(),session:Object.keys(sessionStorage),
+      visit:JSON.parse(localStorage.getItem('orbit.visit.v1'))}));
+    const expected=['orbit.favs.v1','orbit.locale.v1','orbit.settings.v2'];
+    if(stored.visit){
+      expected.push('orbit.visit.v1');
+      assert.deepEqual(Object.keys(stored.visit).sort(),['at','rows','v']);
+      assert.deepEqual(stored.visit.rows.map(r=>r.id),['bitcoin']);
+      assert.deepEqual(Object.keys(stored.visit.rows[0]).sort(),['id','phase','price','signals','time']);
+    }
+    assert.deepEqual(stored.keys,expected);assert.deepEqual(stored.session,[]);
     assert.deepEqual(errors,[]);assert.deepEqual(external,[]);await context.close();
 
     const fixtures=await browser.newContext({viewport:{width:390,height:844}}),testPage=await fixtures.newPage();
@@ -101,7 +110,7 @@ async function main(){
     const keys=await testPage.evaluate(()=>Object.keys(localStorage));assert.deepEqual(keys.sort(),['orbit.favs.v1','orbit.settings.v2']);
     assert.deepEqual(await fixtures.cookies(),[]);
     await fixtures.close();
-    console.log(JSON.stringify({result:'PASS',screenshots,checks:['new visitor FR/EN','home without preselected favorites','FAQ','support links','locale persistence','home return preserves favorites','signals above fold','keyboard tabs and refresh','stale suppression','7D suppresses activity','signed scores unchanged','BTC ratio and median units','dated vs collection-only state','market breadth','legal translations','no third-party requests','no cookies','only preference storage']},null,2));
+    console.log(JSON.stringify({result:'PASS',screenshots,checks:['new visitor FR/EN','home without preselected favorites','FAQ','support links','locale persistence','home return preserves favorites','signals above fold','keyboard tabs and refresh','stale suppression','7D suppresses activity','signed scores unchanged','BTC ratio and median units','dated vs collection-only state','market breadth','legal translations','no third-party requests','no cookies','only preferences and local comparison']},null,2));
   }finally{await browser.close();}
 }
 main().catch(e=>{console.error(e);process.exit(1);});

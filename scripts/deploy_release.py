@@ -22,7 +22,7 @@ INSTALL = Path('/opt/orbit')
 SNAPSHOT = Path('/var/lib/orbit/orbit.json')
 ENV_FILE = Path('/etc/orbit/orbit.env')
 FILES = {'build_snapshot.py': 'build_snapshot.py', 'orbit_health.py': 'orbit_health.py',
-         'orbit_research.py': 'orbit_research.py',
+         'orbit_research.py': 'orbit_research.py', 'orbit_radar.py': 'orbit_radar.py',
          'orbit_indicators.py': 'orbit_indicators.py', 'validate_snapshot.py': 'scripts/validate_snapshot.py',
          'collect_xstocks.py': None, 'collection.profile': None}
 DEMO_PROFILE = b'demo-250-v1\n'
@@ -202,11 +202,14 @@ def check_restore(backup, record):
     check_kraken_restore(backup, record)
     if 'collection.profile' not in record['files'] and read_installed('collection.profile') is not None:
         raise ValueError('Use the profile activation backup before rolling back an older release')
-    prior = set(FILES) - {'orbit_research.py'}
+    existing = set(FILES) - {'orbit_radar.py'}
+    if 'orbit_radar.py' not in record['files'] and read_installed('orbit_radar.py') is not None:
+        raise ValueError('Restore the radar release before an older backup')
+    prior = existing - {'orbit_research.py'}
     if 'orbit_research.py' not in record['files'] and read_installed('orbit_research.py') is not None:
         raise ValueError('Restore the research release before an older backup')
     legacy = prior - {'orbit_indicators.py'}
-    if set(record['files']) not in (set(FILES), prior, legacy, legacy - {'collection.profile'}, legacy - {'orbit_health.py'}, legacy - {'orbit_health.py', 'collection.profile'}, {'build_snapshot.py', 'validate_snapshot.py'}):
+    if set(record['files']) not in (set(FILES), existing, prior, legacy, legacy - {'collection.profile'}, legacy - {'orbit_health.py'}, legacy - {'orbit_health.py', 'collection.profile'}, {'build_snapshot.py', 'validate_snapshot.py'}):
         raise ValueError('Unexpected collector rollback manifest')
     if 'orbit_indicators.py' not in record['files'] and read_installed('orbit_indicators.py') is not None:
         raise ValueError('Restore the indicators release before an older backup')
@@ -320,6 +323,8 @@ def validate_collected(started, require_new=False):
                 raise CollectionNotReady('No synchronized indicator snapshot; rolling back')
             if (data['indicators'].get('research') or {}).get('version') != 1:
                 raise CollectionNotReady('No verified research ledger; rolling back')
+            if (data['indicators']['research'].get('radar') or {}).get('version') != 1:
+                raise CollectionNotReady('No verified radar data; rolling back')
             # The timer is paused. Verify the public file before switching entry pages.
             if front.public('/data.json')[0] != SNAPSHOT.read_bytes():
                 raise CollectionNotReady('Public indicator snapshot differs from the collector output')

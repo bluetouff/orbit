@@ -70,8 +70,13 @@ class Research:
         if name == 'orbit_research':
             out.update({k: data[k] for k in ('since', 'sequence', 'macro', 'recovery')})
             out['ranked'] = len(data['ranks'])
+            if 'radar' in data:
+                out['radar'] = {k: data['radar'][k] for k in ('market', 'sectors', 'wave', 'preview')}
         elif name == 'orbit_daily_digest':
             out['digest'] = next((s for s in data['seals'] if s['day'] == args['day']), None)
+            report = next((r for r in data.get('radar', {}).get('reports', []) if r['day'] == args['day']), None)
+            if report:
+                out.update(report=report, url='https://orbit.l0g.fr/#report/'+report['day'])
         elif name == 'orbit_signal_stats':
             out['windows'] = [w for w in data['windows'] if w['hours'] == args['hours'] and w['scope'] == 'all']
         else:

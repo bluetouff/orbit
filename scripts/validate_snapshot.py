@@ -204,9 +204,124 @@ def valid_risk(frame, at):
     return True
 
 
+def count_between(n, lo=0, hi=1000):
+    return type(n) is int and lo <= n <= hi
+
+
+def radar_ids(ids):
+    return (isinstance(ids, list) and len(ids) <= 1000 and len(set(ids)) == len(ids)
+            and all(key != 'bitcoin' and COIN_ID_RE.fullmatch(key) for key in ids))
+
+
+def radar_snapshot(data, historical=False):
+    m = data['market']
+    if m is not None and (set(m) != {'mode','n','up','down','ahead','median','spread','btc'}
+            or m['mode'] not in ('stress','bitcoin','broad','split','mixed')
+            or not count_between(m['n'],20) or m['up'] + m['down'] > m['n']
+            or not all(count_between(m[k],0,m['n']) for k in ('up','down','ahead'))
+            or not in_range(m['spread'],0,100100) or not in_range(m['median'],-100,100000)
+            or not in_range(m['btc'],-100,100000)):
+        return False
+    sizes = dict(ai=7, defi=10, l1=9, l2=6, rwa=4, infra=4, memes=8)
+    groups = data['sectors']
+    if historical and groups == []:
+        return m is None and data['wave'] is None
+    if not isinstance(groups, list) or len(groups) != len(sizes):
+        return False
+    members = set()
+    for item in groups:
+        ids = item['ids']
+        if (set(item) != {'key','size','ids','now','before','ahead','rank','prior'}
+                or item['size'] != sizes.pop(item['key']) or not count_between(item['size'])
+                or not radar_ids(ids) or members.intersection(ids) or len(ids) > item['size']):
+            return False
+        members.update(ids)
+        if len(ids) < 3 or len(ids)*5 < item['size']*3:
+            if any(item[k] is not None for k in ('now','before','ahead','rank','prior')):
+                return False
+        elif (not count_between(item['ahead'],0,len(ids)) or
+              any(not is_num(item[k]) or item[k] < -100 for k in ('now','before'))):
+            return False
+    available = [item for item in groups if item['now'] is not None]
+    for item in available:
+        for period, rank in (('now','rank'),('before','prior')):
+            if (not count_between(item[rank],1,len(available))
+                    or item[rank] != 1+sum(other[period] > item[period] for other in available)):
+                return False
+    return True
+
+
+def radar_pool(wave):
+    return (count_between(wave['size'],12) and count_between(wave['covered'],0,wave['size'])
+            and count_between(wave['above'],0,wave['covered']))
+
+
+def valid_radar(data, at, kinds, research):
+    if (set(data) != {'version','market','sectors','wave','hours','reports','preview'}
+            or not count_between(data['version'],1,1) or not radar_snapshot(data)):
+        return False
+    wave, pool = data['wave'], research['recovery']
+    if (wave is None) != (pool is None):
+        return False
+    if wave is not None:
+        if (set(wave) != {'start','size','covered','above','thin','hits'} or not radar_pool(wave)
+                or wave['size'] != pool['total'] or wave['start'] != pool['start']
+                or not isinstance(wave['hits'],list) or len(wave['hits']) > wave['size']
+                or not radar_ids([hit['id'] for hit in wave['hits']])):
+            return False
+        expected = (10*wave['above'] < wave['covered']
+                    if wave['above'] and wave['covered']*5 >= 4*wave['size'] else None)
+        if wave['thin'] is not expected:
+            return False
+        for hit in wave['hits']:
+            start, end = utc_seconds(hit['start']), utc_seconds(hit['last'])
+            if (set(hit) != {'id','start','last','change','status'}
+                    or hit['status'] not in ('live','interrupted','failed','ended')
+                    or not utc_seconds(wave['start']) < start <= end <= at
+                    or (hit['status']=='live' and at-end>600)
+                    or (hit['status']=='failed' and not 0 < end-start <= 3600)
+                    or (hit['status']=='ended' and end-start <= 3600)
+                    or (hit['change'] is not None and (end==start or not in_range(hit['change'],-100,100000)))):
+                return False
+
+    def valid_frame(frame):
+        if (set(frame) != {'at','seq','hash','active','market','sectors','wave'}
+                or not count_between(frame['seq'],1,research['sequence']-1) or not HASH.fullmatch(frame['hash'])
+                or not utc_seconds(research['since']) <= utc_seconds(frame['at']) < at
+                or not isinstance(frame['active'],dict) or set(frame['active'])-kinds
+                or not all(radar_ids(v) for v in frame['active'].values()) or not radar_snapshot(frame, True)):
+            return False
+        w = frame['wave']
+        return w is None or (set(w) == {'size','covered','above','crossed','failed'} and radar_pool(w)
+                and count_between(w['crossed'],0,w['size']) and count_between(w['failed'],0,w['crossed']))
+
+    def valid_text(item):
+        return all(clean_text(item[k],1000) and re.fullmatch(r"[\w .,:·%’\-]+",item[k]) for k in ('en','fr'))
+
+    if (set(data['preview']) != {'fr','en'} or not valid_text(data['preview'])
+            or not isinstance(data['hours'],list) or len(data['hours']) > 24
+            or not isinstance(data['reports'],list) or len(data['reports']) != min(len(research['seals']),30)):
+        return False
+    last = at//3600
+    for frame in data['hours']:
+        hour = utc_seconds(frame['at'])//3600
+        if not at//3600-24 <= hour < last or not valid_frame(frame):
+            return False
+        last = hour
+    for report, seal in zip(data['reports'],research['seals']):
+        close = report['close']
+        if (set(report) != {'day','hash','close','fr','en'} or not valid_text(report)
+                or report['day'] != seal['day'] or report['hash'] != seal['hash']
+                or (close is None) != (seal['collections']==0)
+                or (close is not None and (not valid_frame(close) or close['at'][:10] != seal['day']
+                                           or close['seq'] > seal['seq']))):
+            return False
+    return True
+
+
 def valid_research(data, fetched, kinds):
     try:
-        if (not isinstance(data, dict) or set(data) != {
+        if (not isinstance(data, dict) or set(data) - {'radar'} != {
                 'version','since','observed','hash','sequence','ranks','seals','macro','recovery','windows'}
                 or type(data['version']) is not int or data['version'] != 1
                 or type(data['sequence']) is not int or data['sequence'] < 2 or not HASH.fullmatch(data['hash'])):
@@ -247,6 +362,8 @@ def valid_research(data, fetched, kinds):
                     or bool(pool['first']) != (pool['recovered'] is not None)
                     or (pool['first'] and not start < utc_seconds(pool['recovered']) <= at)):
                 return False
+        if 'radar' in data and not valid_radar(data['radar'], at, kinds, data):
+            return False
         if not isinstance(data['windows'], list) or len(data['windows']) > 700:
             return False
         seen = set()

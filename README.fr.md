@@ -23,6 +23,12 @@ Le collecteur constitue les séries au fil des observations, sans appel supplém
 
 Orbit ne passe aucun ordre et ne connecte aucun portefeuille.
 
+## Orbit Radar
+
+Le [radar](https://orbit.l0g.fr/#radar) indique le régime de marché, les retournements face au BTC et les faux départs. La vue [Secteurs](https://orbit.l0g.fr/#sectors) compare sept paniers distincts. La [méthode](web/docs/index.html#radar) précise leurs 48 membres et les seuils de couverture. La [comparaison des favoris](https://orbit.l0g.fr/#changes) utilise un seul relevé sur l’appareil, sous `orbit.visit.v1`. Vous pouvez l’effacer et la désactiver.
+
+Le [replay](https://orbit.l0g.fr/#replay) reprend les signaux réellement enregistrés sur les 24 dernières heures terminées et jusqu’à 30 journées archivées. Le [rapport du jour](https://orbit.l0g.fr/#report) reste provisoire jusqu’à la clôture UTC. Le rapport daté se partage via `#report/AAAA-MM-JJ` et se télécharge en Markdown. Le bloc `indicators.research.radar` du flux public alimente ces vues sans nouvel appel aux fournisseurs.
+
 ## Orbit Research
 
 La vue [Rotations et recherche](https://orbit.l0g.fr/#research) permet de situer une rotation dans sa phase, de suivre les premiers rebonds après une faiblesse collective et de retrouver les résultats à 1 h, 24 h, 7 jours et 30 jours. Le [guide](web/docs/index.html#research) détaille les comparables, les seuils de publication et les limites. Chaque indice [l0g](https://l0g.fr/api/v1/risk.json) est daté et traité séparément. Les données de secours restent identifiables.
@@ -63,6 +69,8 @@ Les dates d’origine sont préservées. Un fichier ancien reste signalé comme 
 
 ```bash
 node --check web/core.js
+node --check web/insights.js
+node --check web/radar.js
 node --check web/app.js
 node --check web/i18n.js
 node --test tests/*.test.cjs
@@ -97,7 +105,7 @@ attentes bornées du déploiement et la reprise après restauration.
 
 Les pages crypto sont publiées atomiquement dès leur collecte complète, avant les requêtes de sentiment, les séries macroéconomiques et les logos. Une seconde publication complète le contexte sans changer les dates des prix ni de la collecte crypto.
 
-Le déploiement arrête et désactive l’ancien timer Kraken, puis retire son service et son collecteur. Le timer et le fichier de secrets sont conservés. Le profil Demo règle séparément la cadence et la taille de l’univers. Les anciens tokens sont exclus des données publiées et du navigateur, y compris à partir d’un cache. Les caches privés devenus inutiles restent hors de la racine web et ne sont plus lus. Le retour arrière restaure les fichiers et l’état précédent des unités. Après activation, `python3 scripts/verify_collection.py` vérifie deux renouvellements crypto et l’absence de tokens, en lisant seulement le site public.
+Le déploiement arrête et désactive l’ancien timer Kraken, puis retire son service et son collecteur. Le timer et le fichier de secrets sont conservés. Le profil Demo règle séparément la cadence et la taille de l’univers. Les anciens tokens sont exclus des données publiées et du navigateur, y compris à partir d’un cache. Les caches privés devenus inutiles restent hors de la racine web et ne sont plus lus. Le retour arrière restaure les fichiers et l’état précédent des unités. Après activation, `python3 scripts/verify_collection.py --radar --sentiment` vérifie deux renouvellements crypto et l’absence de tokens, en lisant seulement le site public.
 
 Lorsqu’un flux de marché est indisponible ou périmé, les prix et performances ne
 sont plus présentés comme actuels : les tuiles deviennent neutres et les valeurs

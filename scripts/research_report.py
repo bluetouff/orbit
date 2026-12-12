@@ -13,6 +13,7 @@ import zlib
 
 from orbit_bluesky import ASSETS, DAYS
 from orbit_health import timestamp
+from orbit_radar import last_market
 from orbit_research import DAY, GRACE, iso, verify
 
 DATABASE = Path('/var/lib/orbit/.orbit-indicators/v1.sqlite3')
@@ -109,6 +110,7 @@ def pilot():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--anchor', help='Require an externally recorded SHA-256 in the chain')
+    parser.add_argument('--at', type=dt.datetime.fromisoformat, help='Last actual observation within 10 minutes before this timestamp with timezone')
     parser.add_argument('--day', type=dt.date.fromisoformat)
     parser.add_argument('--bluesky', action='store_true', help='Include the private pilot assessment')
     args = parser.parse_args()
@@ -119,6 +121,11 @@ def main():
         db.execute('BEGIN')
         length, head = verify(db, args.anchor)
         out = dict(verified=length, hash=head)
+        if args.at is not None:
+            if args.at.tzinfo is None:
+                raise ValueError('Timezone required')
+            when = args.at.timestamp()
+            out['replay'] = last_market(db, when-GRACE, when, inclusive=True)
         if args.day:
             out['day'] = day_report(db, args.day.isoformat())
         if args.bluesky:

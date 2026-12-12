@@ -11,6 +11,7 @@ import math
 from statistics import median
 import zlib
 
+import orbit_radar
 from orbit_health import timestamp
 
 DAY = 86400
@@ -172,12 +173,12 @@ def rebound(state, at, ranks_by_id):
     pool = state.get('decline')
     if pool and (at - pool['start'] > DAY or at - state['last'] > GRACE):
         pool = None
-    weak = [k for k, r in ranks_by_id.items() if r['relative'] < -.5]
+    weak = [k for k, r in ranks_by_id.items() if r['relative'] < -.5 - 1e-10]
     broad = len(ranks_by_id) >= 20 and len(weak) >= len(ranks_by_id)*.6
     if not pool and broad and not state.get('broad'):
         pool = dict(start=at, ids=sorted(weak), first=[], recovered=None)
     if pool and not pool['first']:
-        pool['first'] = [k for k in pool['ids'] if k in ranks_by_id and ranks_by_id[k]['relative'] > .5]
+        pool['first'] = [k for k in pool['ids'] if k in ranks_by_id and ranks_by_id[k]['relative'] > .5 + 1e-10]
         if pool['first']:
             pool['recovered'] = at
     state.update(decline=pool, broad=broad, last=at)
@@ -355,12 +356,13 @@ def update(db, at, stamp, coins, aligned, states, new, previous):
     ranked = ranks(rows, {k: s['rotation'] or 'neutral' for k, s in states.items()
                          if k in rows and 'rotation' in s})
     recovery = rebound(state, at, ranked)
+    radar = orbit_radar.observe(db, state, at, rows, ranked)
     closed, opened = track(db, at, state, rows, states, new, ranked, ctx['macro'])
     fields = ['last_updated', 'current_price', 'market_cap', 'total_volume',
               *(f'price_change_percentage_{p}_in_currency' for p in ('1h','24h','7d','30d'))]
     frame = dict(type='market', stamp=stamp, context=ctx, universe=[c['id'] for c in coins],
                  fields=fields, inputs={k: [c.get(f) for f in fields] for k, c in aligned.items()},
-                 signals=states, events=new, ranks=ranked, recovery=recovery, opened=opened, closed=closed)
+                 signals=states, events=new, ranks=ranked, recovery=recovery, radar=radar, opened=opened, closed=closed)
     head = append(db, at, frame)
     seals = [dict(day=d, seq=s, hash=h, **json.loads(body)) for d, s, h, body in
              db.execute('SELECT * FROM seals ORDER BY day DESC LIMIT 90')]
@@ -368,6 +370,8 @@ def update(db, at, stamp, coins, aligned, states, new, previous):
                   sequence=db.execute('SELECT max(seq) FROM ledger').fetchone()[0],
                   ranks=ranked, seals=seals, macro=ctx['macro'], recovery=recovery,
                   windows=list(summary(db, state, ctx['macro'])))
+    previous_radar = state.get('report', {}).get('radar', {})
+    report['radar'] = orbit_radar.publish(db, at, radar, previous_radar, seals)
     state.update(stamp=stamp, report=report)
     db.execute("INSERT OR REPLACE INTO meta VALUES('research',?)", (encode(state),))
     return report

@@ -23,6 +23,7 @@ jobs:
       - run: node --check web/app.js
       - run: node --check web/i18n.js
       - run: node --check web/insights.js
+      - run: node --check web/radar.js
       - run: node --test tests/*.test.cjs
       - run: python3 -m unittest discover -s tests -p 'test_*.py'
       - run: git diff --check

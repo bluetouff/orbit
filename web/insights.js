@@ -1,23 +1,26 @@
 'use strict';
 // Deferred alongside app.js. All watchlist operations stay in the current document.
 const insight={view:'rotation',risk:30,journal:1,pair:null,research:24,scope:'all'};
-const insightLabels={rotation:'BTC rotations · 7D',risk:'Watchlist risk',journal:'Signal results',sentiment:'Market sentiment',research:'Orbit Research'};
+const insightLabels={radar:'Orbit Radar',rotation:'BTC rotations · 7D',risk:'Watchlist risk',journal:'Signal results',sentiment:'Market sentiment',research:'Orbit Research'};
 
 function wireInsights(){
   document.querySelectorAll('[data-base]').forEach(b=>b.addEventListener('click',()=>changeSetting('base',b.dataset.base)));
   document.querySelectorAll('[data-insight]').forEach(b=>b.addEventListener('click',()=>{
     insight.view=b.dataset.insight;
+    if(insight.view==='radar')history.replaceState(null,'','#radar');
     renderInsight();openDialog('insightDialog');$('insightDialog').scrollTop=0;
   }));
   function researchLink(){
-    if(!/^#research(?:\/\d{4}-\d{2}-\d{2})?$/.test(location.hash))return;
-    insight.view='research';renderInsight();
+    if(OrbitRadar.route(location.hash))insight.view='radar';
+    else if(/^#research(?:\/\d{4}-\d{2}-\d{2})?$/.test(location.hash))insight.view='research';
+    else return;
+    renderInsight();
     if(!$('insightDialog').open)openDialog('insightDialog');
     $('insightDialog').scrollTop=0;
   }
   window.addEventListener('hashchange',researchLink);
   $('insightDialog').addEventListener('close',()=>{
-    if(location.hash.startsWith('#research'))history.replaceState(null,'',location.pathname+location.search);
+    if(location.hash.startsWith('#research')||OrbitRadar.route(location.hash))history.replaceState(null,'',location.pathname+location.search);
   });
   researchLink();
   $('insightMethod').addEventListener('click',()=>openDialog('methodDialog'));
@@ -374,6 +377,9 @@ function renderResearch(box){
     const archived=data.seals.find(x=>x.day===seal);
     box.append(el('h3','',seal+' UTC',false),archived?el('code','seal',archived.hash,false):insightNote('This day is unavailable in the public archive.'));
     if(archived){
+      if(data.radar?.reports.some(r=>r.day===seal)){
+        const link=el('a','text-button','Daily report');link.href='#report/'+seal;box.append(link);
+      }
       box.append(insightNote(t('{n} market observations · {gaps} recorded failures',{n:archived.collections,gaps:archived.gaps})));
       for(const [kind,count] of archived.events.sort((a,b)=>b[1]-a[1])){
         const row=el('div','insight-heading');
@@ -450,7 +456,8 @@ function renderInsight(){
   const box=$('insightContent'),dialog=$('insightDialog'),scroll=dialog.scrollTop;
   const focus=box.contains(document.activeElement)?document.activeElement.id:null;
   $('insightTitle').textContent=t(insightLabels[insight.view]);box.replaceChildren();
-  if(insight.view==='rotation')renderRotations(box);
+  if(insight.view==='radar')OrbitRadar.render(box);
+  else if(insight.view==='rotation')renderRotations(box);
   else if(insight.view==='research')renderResearch(box);
   else if(insight.view==='risk')renderRisk(box);
   else if(insight.view==='sentiment'){renderBitcoinIndex(box);renderVotes(box);}

@@ -140,7 +140,6 @@ html.legal-html,html.legal-html body{min-height:100%;height:auto;overflow:auto}.
   .metric-line{grid-template-columns:repeat(2,minmax(0,1fr))}
   .insight-links{width:100%;flex-basis:100%;display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
   .insight-links button{font-size:11px}
-  .insight-links [data-insight=research]{grid-column:1/-1}
   .phase-row{font-size:12px}
   .episode-link span:last-child{flex-basis:100%;text-align:right}
   .asset-list th{overflow-wrap:anywhere}
@@ -152,4 +151,33 @@ html.legal-html,html.legal-html body{min-height:100%;height:auto;overflow:auto}.
 @media(min-width:781px) and (max-height:600px){
   #shell:not(.home){overflow-y:auto}
   .workspace:not(.with-home){min-height:430px}
+}
+
+/* Orbit Radar */
+.insight-links [data-insight=radar]{font-weight:700}
+.radar-tabs{display:flex;flex-wrap:wrap;gap:4px;padding-block:2px 8px;border-bottom:1px solid var(--line);margin-bottom:14px}
+.radar-tabs button{min-height:44px;background:transparent;color:var(--muted);padding:6px 12px;border:0;border-radius:6px;font-size:13px;font-weight:550;flex:1 1 auto}
+.radar-tabs button[aria-pressed=true]{background:var(--accent);color:#11251d}
+.radar-tabs button:hover{box-shadow:inset 0 0 0 1px var(--accent)}
+.radar-summary{background:#12191b;border:1px solid var(--line);border-radius:8px;margin:12px 0;padding:16px}
+#insightDialog .radar-summary h3{color:var(--accent);font-size:20px;letter-spacing:-.02em}
+.radar-summary .metric-line{margin-bottom:0}
+.radar-meter{width:100%;height:8px;display:block;margin:14px 0;accent-color:var(--accent)}
+.radar-meter::-webkit-progress-bar{background:#354044;border-radius:4px}
+.radar-meter::-webkit-progress-value{background:var(--accent);border-radius:4px}
+.radar-copy{font-size:15px;line-height:1.75}
+.radar-tabs~* .detail-metric b,.radar-row,.radar-copy,.radar-tabs~.text-button{overflow-wrap:anywhere}
+.radar-tabs~.text-button,.radar-row .text-button{font-size:13px;min-height:36px;display:inline-flex;align-items:center;text-align:left}
+.radar-tabs~.radar-method{display:block;width:fit-content;margin-top:22px}
+.radar-row .metric-line{margin:8px 0}
+.radar-ids,.radar-since{font-size:12px;line-height:1.65;color:var(--muted)}
+.radar-since{color:var(--ink)}
+.radar-alert,.insight-heading b.radar-alert{color:var(--gold);font-size:13px}
+#insightDialog:has(.radar-tabs) #insightMethod{display:none}
+@media(max-width:480px){
+  .radar-tabs button{padding-inline:8px;font-size:12px}
+  .radar-summary{padding:12px}
+  .radar-tabs~* .metric-line,.radar-tabs~.metric-line{gap:10px 6px}
+  .radar-tabs~* .detail-metric b{font-size:13px}
+  .radar-row .insight-heading{gap:4px 10px}
 }
