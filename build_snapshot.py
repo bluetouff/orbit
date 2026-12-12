@@ -649,18 +649,18 @@ def publish_crypto_first(markets, status, previous):
     status.update(raw=len(markets), valid=len(coins), invalid=len(markets)-len(coins))
     prior_status = previous.get('status') or {}
     source_status = {key: dict(prior_status.get(key) or {'ok': False})
-                     for key in ('coingecko_global', 'alternative_me', 'coingecko_votes', 'fred')}
+                     for key in ('coingecko_global', 'alternative_me', 'coingecko_votes', 'fred', 'l0g')}
     source_status['coingecko_markets'] = dict(status)
     try:
         import orbit_indicators
-        analysis = orbit_indicators.update(OUT_DIR, coins, status['fetched_at'], PROFILE == 'demo-250-v1')
+        analysis = orbit_indicators.update(OUT_DIR, coins, status['fetched_at'], PROFILE == 'demo-250-v1', previous)
     except Exception as error:
         # A local statistics failure must never interrupt the public quote feed.
         sys.stderr.write(f'ORBIT_INDICATORS unavailable: {type(error).__name__}\n')
         analysis = None
     publish_snapshot({'snapshot': utc_now(), 'count': len(coins), 'coins': coins,
                       'status': source_status, 'global': previous.get('global'),
-                      'indicators': analysis,
+                      'indicators': analysis, 'l0g': previous.get('l0g'),
                       'macro': previous.get('macro'), 'fear_greed': previous.get('fear_greed'),
                       'votes': previous.get('votes') or {}})
     return analysis
@@ -689,7 +689,21 @@ def check_market_coverage(markets, previous):
             raise MarketCoverageError('Insufficient current crypto quotes')
 
 
-def build():
+def risk_context(previous, request):
+    ttl = 900
+    prior = (previous.get('status') or {}).get('l0g')
+    if prior and not status_due(previous, 'l0g', ttl):
+        return previous.get('l0g'), mark_reused(prior, ttl)
+    try:
+        from orbit_research import risk_frame
+        raw = request('https://l0g.fr/api/v1/risk.json')
+        frame = risk_frame(raw, time.time())
+        return frame, {'ok': True, 'fetched_at': utc_now(), 'ttl': ttl}
+    except Exception as error:
+        return None, failed_status(prior or {}, error, ttl, False)
+
+
+def build(*, risk_request=None):
     os.makedirs(OUT_DIR, exist_ok=True)
     os.makedirs(LOGO_DIR, exist_ok=True)
     previous = load_previous()
@@ -717,6 +731,13 @@ def build():
     elif markets_status.get('ok') and retained_crypto:
         analysis = previous.get('indicators')
 
+    if not markets_status.get('ok') and 'l0g' in prev_status:
+        try:
+            import orbit_indicators
+            orbit_indicators.record_gap(OUT_DIR, markets_status)
+        except Exception as error:
+            sys.stderr.write(f'ORBIT_RESEARCH gap unavailable: {type(error).__name__}\n')
+
     # Optional context can update independently from crypto market failures.
     markets = [c for c in markets if isinstance(c, dict) and not is_removed_asset(c)]
 
@@ -735,6 +756,8 @@ def build():
 
     context, context_status = get_context(previous, markets_status.get('ok') and global_status.get('ok'))
 
+    if risk_request:
+        context['l0g'], context_status['l0g'] = risk_context(previous, risk_request)
     if status_due(previous, "fred", MACRO_REFRESH_SEC):
         macro, macro_status = get_macro()
         if macro is None and previous.get("macro"):
@@ -826,7 +849,7 @@ def build():
 
 if __name__ == "__main__":
     try:
-        build()
+        build(risk_request=fetch)
     except CoinGeckoCooldown as error:
         stamp = datetime.datetime.fromtimestamp(error.retry_at, datetime.timezone.utc).isoformat()
         sys.stderr.write(f'CoinGecko cooldown until {stamp}; previous snapshot retained, no retry this run.\n')

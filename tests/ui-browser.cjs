@@ -29,12 +29,20 @@ async function main(){
       const stamp=new Date(Date.now()-(stale?3600000:0)).toISOString();
       const coins=Array.from({length:120},(_,i)=>({id:i===0?'bitcoin':i===1?'tether':'test-'+i,symbol:i===0?'btc':i===1?'usdt':'t'+i,name:i===0?'Bitcoin':i===1?'Tether':'Test '+i,has_logo:false,current_price:i+1,market_cap:(121-i)*1000,market_cap_rank:i+1,total_volume:i===2?1000000:i+1,last_updated:stamp,...Object.fromEntries(Object.values(C.TF).map(k=>[k,i===2?30:i%7-3]))}));
       coins[2][C.TF['7d']]=-10;
+      coins[3][C.TF['24h']]=-5;
+      coins[3][C.TF['7d']]=-12;
       const sample={days:90,activityDays:90,vol7:2,vol30:2.5,drawdown30:-10,rank90:96,corr30:.8,beta30:1.2,
         downDays30:10,resist30:70,beta90:1.3,drawdown90:-15,corr90:.85,expansion:true};
       const indicators={version:1,asOf:stamp,since:new Date(Date.parse(stamp)-91*86400000).toISOString(),
         sample:stamp,observed:stamp,metrics:{bitcoin:sample,tether:sample},pairIds:['bitcoin','tether'],pairs:[.75],
         journal:[{kind:'recovering',horizon:1,n:5,median:8,worst:-10,market:3,wins:4,losses:1,missed:2,pending:4},
           {kind:'recovering',horizon:7,n:0,median:null,worst:null,market:null,wins:0,losses:0,missed:0,pending:11}]};
+      const example={kind:'recovering',scope:'all',hours:24,n:20,missed:4,nextDue:null,grade:'weakened',
+        median:-2,btc:2,control:3,edge:-5,worst:-7,wins:4,falseSignals:16,recentFalse:8};
+      indicators.research={version:1,observed:stamp,since:indicators.since,sequence:108,hash:'e'.repeat(64),
+        seals:[{day:'2020-01-01',seq:72,hash:'d'.repeat(64),collections:80,gaps:2,events:{recovering:20}}],recovery:null,
+        macro:{generated:stamp,received:stamp,indices:{us:{value:40,tone:'moderate',observed:stamp,published:stamp,retrieved:stamp,nominal:true}}},
+        windows:[example,{...example,scope:'us/moderate'},{kind:'volume',hours:1,scope:'all',n:1,missed:0,grade:'building',nextDue:null}]};
       const daily=cold?{ok:false,http_status:503,attempted_at:stamp}:{ok:true,fetched_at:stamp};
       const fear_greed=cold?null:{value:22,label:'Extreme Fear',observed_at:stamp,change_7d:-2,change_30d:8};
       const votes=cold?{}:{bitcoin:{...daily,up:60,down:40},ethereum:{...daily,up:0,down:100},
@@ -116,7 +124,7 @@ async function main(){
       await page.locator('[data-lang="'+lang+'"]').click();
       for(const width of [320,390,768,1440]){
         await page.setViewportSize({width,height:800});
-        for(const view of ['rotation','risk','sentiment','journal']){
+        for(const view of ['rotation','risk','sentiment','journal','research']){
           await page.locator('[data-insight="'+view+'"]').click();
           const dialog=page.locator('#insightDialog');
           await dialog.waitFor();
@@ -135,6 +143,19 @@ async function main(){
             await page.locator('#riskPair').selectOption('tether');
             await page.locator('#horizon-90').click();assert.match(await dialog.innerText(),/1[,.]30/);
             await page.locator('#horizon-30').click();
+          }
+          if(view==='research'){
+            assert.match(await dialog.locator('.resilience').first().innerText(),/T3/);
+            assert.match(await dialog.innerText(),/40\/100/);
+            assert.match(await dialog.innerText(),lang==='fr'?/Signal affaibli/:/Weakened/);
+            await page.locator('#researchScope').selectOption('us/moderate');
+            assert.match(await dialog.innerText(),/16\/20/);
+            await page.locator('#researchScope').selectOption('all');
+            await page.locator('#horizon-1').click();
+            assert.equal(await dialog.locator('.metric-line').count(),0);
+            await page.locator('#horizon-24').click();
+            await dialog.locator('.seal-links a').first().click();
+            await dialog.getByText('d'.repeat(64)).waitFor({timeout:3000});
           }
           if(view==='journal'){
             assert.match(await dialog.innerText(),/80[,.]0%/);

@@ -170,12 +170,133 @@ def valid_pending(row, since, observed):
     return True
 
 
+INSTRUMENTS = {'us', 'eu', 'yen', 'energie', 'debt'}
+TONES = {'calm', 'moderate', 'elevated', 'stress', 'crisis'}
+HASH = re.compile('[a-f0-9]{64}')
+
+
+def utc_seconds(value):
+    date = datetime.fromisoformat(value.replace('Z', '+00:00'))
+    if date.tzinfo is None or date.utcoffset().total_seconds() != 0:
+        raise ValueError('UTC timestamp required')
+    return date.timestamp()
+
+
+def valid_risk(frame, at):
+    if frame is None:
+        return True
+    if not isinstance(frame, dict) or set(frame) != {'generated', 'received', 'indices'}:
+        return False
+    generated, received = utc_seconds(frame['generated']), utc_seconds(frame['received'])
+    if not generated <= received <= at or at-generated > 1800:
+        return False
+    rows = frame['indices']
+    if not isinstance(rows, dict) or not rows or set(rows)-INSTRUMENTS:
+        return False
+    for item in rows.values():
+        if (not isinstance(item, dict)
+                or set(item) != {'value','tone','nominal','observed','retrieved','published'}
+                or type(item['nominal']) is not bool or item['tone'] not in TONES
+                or not in_range(item['value'], 0, 100)
+                or utc_seconds(item['observed']) > generated
+                or not utc_seconds(item['published']) <= utc_seconds(item['retrieved']) <= generated):
+            return False
+    return True
+
+
+def valid_research(data, fetched, kinds):
+    try:
+        if (not isinstance(data, dict) or set(data) != {
+                'version','since','observed','hash','sequence','ranks','seals','macro','recovery','windows'}
+                or type(data['version']) is not int or data['version'] != 1
+                or type(data['sequence']) is not int or data['sequence'] < 2 or not HASH.fullmatch(data['hash'])):
+            return False
+        since, at = utc_seconds(data['since']), utc_seconds(data['observed'])
+        if since > at or not 0 <= fetched-at <= 600 or not valid_risk(data['macro'], at):
+            return False
+        if not isinstance(data['seals'], list) or len(data['seals']) > 90:
+            return False
+        last, seq = data['observed'][:10], data['sequence']
+        for seal in data['seals']:
+            day = datetime.strptime(seal['day'], '%Y-%m-%d').date().isoformat()
+            if (set(seal) != {'day','seq','hash','collections','gaps','events'} or not HASH.fullmatch(seal['hash'])
+                    or not isinstance(seal['events'], dict) or set(seal['events'])-kinds
+                    or any(type(n) is not int or n < 0 for n in (seal['collections'],seal['gaps'],*seal['events'].values()))
+                    or type(seal['seq']) is not int or not 0 < seal['seq'] < seq or day >= last):
+                return False
+            last, seq = day, seal['seq']
+        ranks = data['ranks']
+        if not isinstance(ranks, dict) or len(ranks) > 1000:
+            return False
+        for key, item in ranks.items():
+            if (not COIN_ID_RE.fullmatch(key) or key == 'bitcoin'
+                    or set(item) != {'phase','rank','total','relative'}
+                    or item['phase'] not in ('leading','recovering','lagging','fading','neutral')
+                    or any(type(item[k]) is not int for k in ('rank','total'))
+                    or not 1 <= item['rank'] <= item['total'] <= len(ranks)
+                    or not is_num(item['relative']) or item['relative'] < -100):
+                return False
+        pool = data['recovery']
+        if pool is not None:
+            start = utc_seconds(pool['start'])
+            if (set(pool) != {'first','start','total','recovered'} or not since <= start <= at
+                    or at-start > 86400 or type(pool['total']) is not int or not 12 <= pool['total'] <= 1000
+                    or not isinstance(pool['first'], list) or len(set(pool['first'])) != len(pool['first'])
+                    or len(pool['first']) > pool['total']
+                    or any(not COIN_ID_RE.fullmatch(k) or k == 'bitcoin' for k in pool['first'])
+                    or bool(pool['first']) != (pool['recovered'] is not None)
+                    or (pool['first'] and not start < utc_seconds(pool['recovered']) <= at)):
+                return False
+        if not isinstance(data['windows'], list) or len(data['windows']) > 700:
+            return False
+        seen = set()
+        scopes = {'all','top','middle','bottom'}
+        scopes.update(k+'/'+r['tone'] for k, r in (data['macro'] or {}).get('indices', {}).items() if r['nominal'])
+        for row in data['windows']:
+            base = {'kind','hours','scope','n','missed','nextDue','grade'}
+            kind, hours, scope = key = row['kind'], row['hours'], row['scope']
+            if (key in seen or kind not in kinds or type(hours) is not int or hours not in (1,24,168,720)
+                    or scope not in scopes or any(type(row[k]) is not int or row[k]<0 for k in ('n','missed'))):
+                return False
+            seen.add(key)
+            if row['nextDue'] is not None:
+                due = utc_seconds(row['nextDue'])
+                if not since <= due-hours*3600 <= at or due < at-600:
+                    return False
+            n = row['n']
+            if n + row['missed'] > 90:
+                return False
+            if n < 10 or n < 4*row['missed']:
+                if set(row) != base or row['grade'] != ('building' if n < 10 else 'limited'):
+                    return False
+                continue
+            base.update(('median','btc','control','worst','wins','edge'))
+            if (not all(in_range(row[k], -100, 100000) for k in ('median','btc','control'))
+                    or not in_range(row['worst'], -100, 0) or not in_range(row['edge'], -100100, 100100)
+                    or type(row['wins']) is not int or not 0 <= row['wins'] <= n):
+                return False
+            directional = kind in ('leading','recovering','fading','lagging')
+            if directional:
+                base.update(('falseSignals','recentFalse'))
+                if (type(row['falseSignals']) is not int or type(row['recentFalse']) is not int
+                        or not 0 <= row['recentFalse'] <= min(10,row['falseSignals'])
+                        or not row['falseSignals'] <= n):
+                    return False
+            if set(row) != base or (row['grade'] != 'descriptive' and not (
+                    directional and row['grade'] == 'weakened' and n >= 20
+                    and row['falseSignals'] >= 12 and row['recentFalse'] >= 6)):
+                return False
+    except (TypeError, ValueError, KeyError, AttributeError, OverflowError, OSError):
+        return False
+    return True
+
+
 def valid_indicators(data, market):
     """Public v1 contains derived values only. Keep the legacy snapshot readable."""
     if data is None:
         return True
     fields = {'version', 'asOf', 'since', 'observed', 'sample', 'metrics', 'pairIds', 'pairs', 'journal'}
-    if (not isinstance(data, dict) or set(data) != fields or type(data['version']) is not int
+    if (not isinstance(data, dict) or set(data) not in (fields, fields | {'research'}) or type(data['version']) is not int
             or data['version'] != 1 or data['asOf'] != market.get('fetched_at') or market.get('ok') is not True):
         return False
     try:
@@ -217,6 +338,8 @@ def valid_indicators(data, market):
     kinds = {'volume', 'heavyRise', 'thinRise', 'busyFlat', 'heavyFall', 'leading', 'recovering',
              'fading', 'lagging', 'expansion', 'intense'}
     kinds.update(f'{side}-{tf}' for side in ('high', 'low') for tf in ('1h', '24h', '7d', '30d'))
+    if 'research' in data and not valid_research(data['research'], fetched.timestamp(), kinds):
+        return False
     seen = set()
     counts = {'pending', 'missed', 'wins', 'losses', 'n'}
     base = counts | {'kind', 'horizon', 'median', 'market', 'worst'}

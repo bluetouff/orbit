@@ -19,9 +19,15 @@ Favoris et carte de marché crypto, par l0g Lab. Logiciel sous [licence MIT](LIC
 - Les favoris montrent la variation, le recul depuis le plus haut et l’amplitude sur 24 h dès que les cours sont disponibles. Sur 30 ou 90 jours, le risque comprend bêta, corrélation au BTC, repli maximal et résistance les jours de baisse. Le navigateur sélectionne les paires de favoris.
 - Bilan des nouveaux signaux à 24 heures et sept jours sur 30 jours glissants. Chaque échéance distingue les variations provisoires, les résultats mesurés et les mesures manquées.
 
-Le collecteur constitue les séries au fil des observations, sans appel supplémentaire aux fournisseurs. Une journée manquante interrompt le calcul. La base SQLite privée reste hors de la racine publique. Le flux contient les indicateurs calculés, les bilans agrégés et jusqu’à trois exemples récents par catégorie et par échéance. Les prix de départ restent sur le serveur. La méthode figure dans le [guide](web/docs/index.html).
+Le collecteur constitue les séries au fil des observations, sans appel supplémentaire à CoinGecko. Une journée manquante interrompt le calcul. La base SQLite privée reste hors de la racine publique. Le flux contient les indicateurs calculés, les bilans agrégés et jusqu’à trois exemples récents par catégorie et par échéance. Les prix de départ restent sur le serveur. La méthode figure dans le [guide](web/docs/index.html).
 
 Orbit ne passe aucun ordre et ne connecte aucun portefeuille.
+
+## Orbit Research
+
+La vue [Rotations et recherche](https://orbit.l0g.fr/#research) permet de situer une rotation dans sa phase, de suivre les premiers rebonds après une faiblesse collective et de retrouver les résultats à 1 h, 24 h, 7 jours et 30 jours. Le [guide](web/docs/index.html#research) détaille les comparables, les seuils de publication et les limites. Chaque indice [l0g](https://l0g.fr/api/v1/risk.json) est daté et traité séparément. Les données de secours restent identifiables.
+
+Le bloc `indicators.research` du [JSON commun](https://orbit.l0g.fr/data.json) fournit l’API v1. Chaque journée UTC clôturée possède une empreinte et un lien de la forme `#research/AAAA-MM-JJ` pendant les 90 journées disponibles les plus récentes. Le serveur MCP local en lecture seule se lance avec `python3 scripts/orbit_mcp.py`. Les [outils et leurs arguments](README.md#orbit-research-api) ne donnent aucun accès à la base privée.
 
 ## Architecture et confidentialité
 
@@ -29,7 +35,7 @@ Un collecteur Python, limité à la bibliothèque standard, récupère les donn�
 
 Le navigateur contacte uniquement la même origine. Aucune clé API, police distante, publicité ou bibliothèque tierce n’est nécessaire côté client. Favoris, réglages et langue restent dans le stockage local du navigateur. Les journaux techniques du serveur sont décrits dans les [mentions de confidentialité](https://orbit.l0g.fr/legal/).
 
-Le profil Demo collecte jusqu’à 250 cryptos toutes les 5 minutes et le contexte global CoinGecko toutes les heures. Les observations macroéconomiques proviennent de FRED. Chaque flux conserve son état et ses dates. Un échec ne produit jamais de prix de remplacement.
+Le profil Demo collecte jusqu’à 250 cryptos toutes les 5 minutes et le contexte global CoinGecko toutes les heures. Les séries macroéconomiques FRED et les indices l0g conservent leurs propres dates. Un échec ne produit jamais de prix de remplacement.
 
 ## Sentiment de marché
 

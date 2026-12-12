@@ -68,12 +68,25 @@ def context_summary(data, now):
             f"CoinGecko votes {len(covered)}/5 ({', '.join(covered) or 'unavailable'}).")
 
 
-def verify(timeout=900, interval=30):
+def verify(timeout=900, interval=30, research=False):
     deadline = time.monotonic() + timeout
     previous, advances = {}, {'coingecko_markets': 0}
+    last = None
     while True:
         data = json.loads(public('/data.json')[0])
         current, total = inspect(data, time.time())
+        if research:
+            block = data.get('indicators') or {}
+            report = block.get('research')
+            if not report or not valid_indicators(block, data['status']['coingecko_markets']):
+                raise CollectionError('Missing or invalid research data')
+            if last:
+                if (report['sequence'] < last['sequence']
+                        or (report['sequence'] == last['sequence']) != (report['hash'] == last['hash'])):
+                    raise CollectionError('Inconsistent public research sequence')
+                if previous != current and report['sequence'] > last['sequence']:
+                    advances['research'] = advances.get('research', 0) + 1
+            last = report
         for key, stamp in current.items():
             if key in previous:
                 if stamp < previous[key]:
@@ -82,7 +95,10 @@ def verify(timeout=900, interval=30):
                     advances[key] += 1
         previous = current
         print(f'Collection updates: crypto={advances["coingecko_markets"]}; {total} crypto assets.', flush=True)
-        if advances['coingecko_markets'] >= 2:
+        if advances['coingecko_markets'] >= 2 and (not research or advances.get('research', 0) >= 2):
+            if research:
+                coverage = len((last['macro'] or {}).get('indices', {}))
+                print(f"Research v1: two advances, {len(last['ranks'])} ranked, l0g {coverage}/5, SHA-256 {last['hash']}")
             print('PASS: crypto collection renewed twice; crypto-only public feed confirmed.')
             return data
         remaining = deadline - time.monotonic()
@@ -93,10 +109,11 @@ def verify(timeout=900, interval=30):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--research', action='store_true', help='Require two advances of the public research ledger')
     parser.add_argument('--sentiment', action='store_true', help='Report daily coverage independently from market health')
     args = parser.parse_args()
     try:
-        snapshot = verify()
+        snapshot = verify(research=args.research)
         if args.sentiment:
             print(context_summary(snapshot, time.time()))
     except Exception as error:

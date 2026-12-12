@@ -107,6 +107,8 @@ async function main(){
     let mode='offline';
     await testPage.route('**/data.json',r=>mode==='offline'?r.abort():r.fulfill({json:mode==='stale'?{...fixture,snapshot:'2020-01-01T00:00:00Z'}:fixture}));
     await testPage.goto(origin+'/web/');await testPage.waitForFunction(()=>!state.loading);
+    // The failed fetch schedules paintMap on the next animation frame.
+    await testPage.locator('#mapMessageTitle').filter({hasText:'Market data unavailable'}).waitFor({timeout:3000});
     assert.equal(await testPage.locator('#mapMessageTitle').textContent(),'Market data unavailable');
     mode='fresh';await testPage.evaluate(()=>refresh());await testPage.locator('#buildWatchlist').click();await testPage.waitForSelector('.coin-choice');
     assert.equal(await testPage.locator('#welcomeResults img[src="x"]').count(),0);

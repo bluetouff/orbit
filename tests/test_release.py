@@ -245,6 +245,9 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(release.CollectionNotReady, 'indicator snapshot'):
             check(now.timestamp() - 1)
         data['indicators'] = {'version': 1}
+        with self.assertRaisesRegex(release.CollectionNotReady, 'research ledger'):
+            check(now.timestamp() - 1)
+        data['indicators']['research'] = {'version': 1}
         with self.assertRaisesRegex(release.CollectionNotReady, 'Public indicator snapshot differs'):
             check(now.timestamp() - 1, b'{}')
         check(now.timestamp() - 1)

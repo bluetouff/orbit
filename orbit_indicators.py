@@ -9,6 +9,7 @@ import stat
 from statistics import median, stdev
 
 from orbit_health import timestamp
+import orbit_research as research
 
 DAY = 86400
 GRACE = 600
@@ -253,6 +254,7 @@ def record_events(db, stamp, rows, prices, metrics):
         db.execute('INSERT INTO entries VALUES (?,?)', (stamp, json.dumps(prices, allow_nan=False)))
         db.executemany('INSERT INTO events(stamp,asset,kind,horizon,due) VALUES (?,?,?,?,?)',
                        [(stamp, k, kind, n, stamp + n * DAY) for k, kind in new for n in (1, 7)])
+    return states, new
 
 
 def settle(db, stamp, prices):
@@ -324,7 +326,25 @@ def journal(db, stamp, prices):
     return result
 
 
-def update(directory, coins, fetched, demo):
+def record_gap(directory, status):
+    """Keep only an error category and optional HTTP status, never provider text."""
+    at = timestamp(status.get('attempted_at'))
+    if at is None:
+        return
+    db = private_store(directory)
+    try:
+        db.execute('BEGIN IMMEDIATE')
+        research.init(db, at)
+        if get(db, 'gap', 0) < at:
+            research.append(db, at, dict(type='gap', http=status.get('http_status'),
+                                         error=status.get('error')))
+            put(db, 'gap', at)
+        db.execute('COMMIT')
+    finally:
+        db.close()
+
+
+def update(directory, coins, fetched, demo, previous=None):
     """Process each observation once, atomically. Reused snapshots never call this."""
     at = timestamp(fetched)
     rows = {}
@@ -346,13 +366,19 @@ def update(directory, coins, fetched, demo):
         if last is not None and last > stamp:
             return None
         since = get(db, 'since', stamp)
+        research.init(db, at)
         summary = daily_stats(db, stamp, since, aligned)
         prices = {k: c['current_price'] for k, c in aligned.items()}
         if last != stamp:
             settle(db, stamp, prices)
-            record_events(db, stamp, rows, prices, summary['metrics'])
+            states, new = record_events(db, stamp, rows, prices, summary['metrics'])
             put(db, 'since', since)
             put(db, 'stamp', stamp)
+        else:
+            states, new = readings(rows), []
+        report = research.update(db, at, stamp, coins, aligned, states, new, previous or {})
+        if report:
+            summary['research'] = report
         summary.update(version=1, asOf=fetched, since=iso(since), observed=iso(stamp), journal=journal(db, stamp, prices))
         json.dumps(summary, allow_nan=False)
         db.execute('COMMIT')

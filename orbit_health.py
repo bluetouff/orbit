@@ -76,7 +76,11 @@ def assess(snapshot, now=None, budget=None, failure=None):
     if len(coins) < 20 or recent < math.ceil(len(coins)*.9) or not any(c.get('id') == 'bitcoin' and current(c) for c in coins):
         issues.append('quote-coverage-insufficient')
     state = 'critical' if issues else 'ok'
-    for key in ('coingecko_global', 'fred', 'alternative_me', 'coingecko_votes'):
+    if 'l0g' in (snapshot.get('status') or {}) and source.get('ok') and not (snapshot.get('indicators') or {}).get('research'):
+        issues.append('research-unavailable')
+        if state == 'ok':
+            state = 'warning'
+    for key in ('coingecko_global', 'fred', 'alternative_me', 'coingecko_votes', 'l0g'):
         context = (snapshot.get('status') or {}).get(key) or {}
         if context.get('enabled') is not False and (context.get('ok') is False or context.get('partial')):
             issues.append(key + ('-partial' if context.get('ok') else '-unavailable'))

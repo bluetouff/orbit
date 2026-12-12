@@ -43,7 +43,7 @@
   <main id="workspace" class="workspace">
     <section id="homeIntro" class="home-intro" aria-labelledby="homeTitle" hidden>
       <div class="home-identity"><img src="orbit.svg" width="76" height="76" alt=""><div><p class="eyebrow">A l0g Lab project</p><h2 id="homeTitle">Orbit<span>2</span></h2><p class="home-subtitle">Crypto. Your market view.</p><p class="home-copy">Your assets. The market around them. A clearer perspective on everyday price moves, unusual activity and the gaps between them.</p></div></div>
-      <div class="home-actions"><button id="buildWatchlist" class="primary">Build my watchlist <img class="icon" src="icons/arrow-right.svg" alt=""></button><div><button id="exploreMarket" class="text-button">Explore market</button><button id="introImport" class="text-button">Import watchlist</button></div><p class="local-note">No account. No trackers. Open source.</p></div>
+      <div class="home-actions"><button id="buildWatchlist" class="primary">Build my watchlist <img class="icon" src="icons/arrow-right.svg" alt=""></button><div><button id="exploreMarket" class="text-button">Explore market</button><button id="introImport" class="text-button">Import watchlist</button></div><a class="text-button" href="#research">Orbit Research</a><p class="local-note">No account. No trackers. Open source.</p></div>
     </section>
     <section id="welcome" class="welcome" aria-labelledby="welcomeTitle" hidden>
       <p class="eyebrow">Your market. Your selection.</p>
@@ -60,7 +60,7 @@
       <div class="insight-strip">
         <div class="segments" role="group" aria-label="Return benchmark"><button data-base="USD" aria-pressed="true">USD</button><button data-base="BTC" aria-pressed="false">BTC</button></div>
         <div class="breadth-copy" id="breadthSummary" aria-live="polite"></div>
-        <div class="insight-links"><button data-insight="rotation">Rotations</button><button data-insight="risk">Watchlist risk</button><button data-insight="sentiment">Sentiment</button><button data-insight="journal">Signal results</button></div>
+        <div class="insight-links"><button data-insight="rotation">Rotations</button><button data-insight="risk">Watchlist risk</button><button data-insight="sentiment">Sentiment</button><button data-insight="journal">Signal results</button><button data-insight="research">Orbit Research</button></div>
       </div>
       <div class="list-tools" id="listTools" hidden><label class="search-box"><img class="icon" src="icons/search.svg" alt=""><input id="assetSearch" type="search" maxlength="80" placeholder="Search this selection" aria-label="Search this selection" autocomplete="off" spellcheck="false"></label><label class="select-label">Sort<select id="sortSelect"><option value="rank">Market rank</option><option value="name">Name</option><option value="performance">Performance</option><option value="market_cap">Market cap</option><option value="total_volume">Volume</option><option value="signals">Signals</option></select></label></div>
       <div id="assetList" class="asset-list" hidden><table><caption class="sr-only">Assets in this selection</caption><thead><tr><th scope="col">Asset</th><th scope="col" class="list-price">Price</th><th scope="col" id="returnColumn">24H</th><th scope="col" class="list-cap">Market cap</th><th scope="col" class="list-volume">24H volume</th><th scope="col">Signals</th></tr></thead><tbody id="assetRows"></tbody></table><p id="listEmpty" class="empty-description" role="status" hidden>No matching assets</p></div>

@@ -95,6 +95,65 @@
       global:{cap:num(g?.total_market_cap?.usd,0),change:num(g?.market_cap_change_percentage_24h_usd,-100,100),
         btc:num(g?.market_cap_percentage?.btc,0,100)}};
   }
+  function normalizeResearch(data,fetched){
+    const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+    const at=time(data?.observed),since=time(data?.since);
+    if(data?.version!==1||at===null||since===null||since>at||at>fetched||fetched-at>600000
+       ||!hash(data.hash)||!Number.isSafeInteger(data.sequence)||data.sequence<2
+       ||!Array.isArray(data.windows)||data.windows.length>700||!Array.isArray(data.seals))return null;
+    const windows=[],seals=[],macro=[],scopes=new Set(['all','top','middle','bottom']),seen=new Set();
+    const m=data.macro,generated=time(m?.generated),received=time(m?.received);
+    if(generated!==null&&received!==null&&generated<=received&&received<=at&&at-generated<=1800000){
+      for(const key of ['us','eu','yen','energie','debt']){
+        const r=m.indices?.[key];
+        if(!r||!Number.isFinite(r.value)||r.value<0||r.value>100||typeof r.nominal!=='boolean'
+          ||!['calm','moderate','elevated','stress','crisis'].includes(r.tone)
+          ||!['published','observed','retrieved'].every(k=>time(r[k])!==null&&time(r[k])<=generated)
+          ||time(r.published)>time(r.retrieved))continue;
+        macro.push({key,value:r.value,tone:r.tone,observed:r.observed,published:r.published,nominal:r.nominal});
+        if(r.nominal)scopes.add(key+'/'+r.tone);
+      }
+    }
+    for(const r of data.windows){
+      if(!r||typeof r.kind!=='string'||!scopes.has(r.scope)||![1,24,168,720].includes(r.hours))continue;
+      const {kind,hours,scope,n,missed,grade,nextDue}=r,tag=[kind,hours,scope].join(':');
+      const directional=Object.hasOwn(ROTATIONS,kind)&&kind!=='neutral';
+      if(!directional&&!Object.hasOwn(HISTORY,kind)&&!Object.hasOwn(PATTERNS,kind)&&!/^(high|low)-(1h|24h|7d|30d)$/.test(kind))continue;
+      if(seen.has(tag)||![n,missed].every(x=>Number.isInteger(x)&&x>=0)||n+missed>90)continue;
+      const deadline=time(nextDue);
+      if(nextDue!==null&&(deadline===null||deadline<at-600000||deadline-hours*3600000>at||deadline-hours*3600000<since))continue;
+      const row={kind,hours,scope,n,missed,grade,nextDue};
+      if(n<10||n<4*missed){
+        if(grade!==(n<10?'building':'limited'))continue;
+      }else{
+        if(!['descriptive','weakened'].includes(grade)||!Number.isInteger(r.wins)||r.wins<0||r.wins>n
+           ||!['median','btc','control'].every(k=>Number.isFinite(r[k])&&r[k]>=-100&&r[k]<=100000)
+           ||!Number.isFinite(r.worst)||r.worst>0||r.worst< -100||!Number.isFinite(r.edge)||Math.abs(r.edge)>100100)continue;
+        if(directional){
+          if(!Number.isInteger(r.falseSignals)||!Number.isInteger(r.recentFalse)||r.falseSignals<0||r.falseSignals>n||
+             r.recentFalse<0||r.recentFalse>Math.min(10,r.falseSignals))continue;
+          row.falseSignals=r.falseSignals;row.recentFalse=r.recentFalse;
+        }
+        if(grade==='weakened'&&(!directional||n<20||r.falseSignals<12||r.recentFalse<6))continue;
+        Object.assign(row,{wins:r.wins,median:r.median,btc:r.btc,control:r.control,edge:r.edge,worst:r.worst});
+      }
+      seen.add(tag);windows.push(row);
+    }
+    for(const s of data.seals.slice(0,90)){
+      if(!hash(s?.hash)||!Number.isSafeInteger(s.seq)||s.seq<=0||s.seq>=data.sequence||typeof s.day!=='string'
+        ||!/^\d{4}-\d{2}-\d{2}$/.test(s.day)||s.day>=data.observed.slice(0,10))continue;
+      const events=Object.entries(s.events||{}).filter(([kind,n])=>Number.isSafeInteger(n)&&n>0&&(
+        Object.hasOwn(HISTORY,kind)||Object.hasOwn(PATTERNS,kind)||Object.hasOwn(ROTATIONS,kind)||/^(high|low)-(1h|24h|7d|30d)$/.test(kind)));
+      if([s.collections,s.gaps].every(n=>Number.isSafeInteger(n)&&n>=0))
+        seals.push({day:s.day,hash:s.hash,collections:s.collections,gaps:s.gaps,events});
+    }
+    const p=data.recovery,start=time(p?.start),recovered=time(p?.recovered);
+    const recovery=start!==null&&start>=since&&start<=at&&at-start<=86400000&&Number.isInteger(p.total)&&p.total>=12&&p.total<=1000
+      &&Array.isArray(p.first)&&p.first.length<=p.total&&p.first.every(k=>typeof k==='string'&&ID.test(k)&&k!=='bitcoin')
+      &&(p.first.length?recovered>start&&recovered<=at:p.recovered===null)
+      ?{first:p.first,start:p.start,total:p.total,recovered:p.recovered}:null;
+    return {observed:data.observed,since:data.since,sequence:data.sequence,hash:data.hash,windows,seals,macro,recovery};
+  }
   function normalizeIndicators(data,source){
     if(data?.version!==1||!source?.ok||data.asOf!==source.fetched_at)return null;
     const since=time(data.since),observed=time(data.observed),sample=time(data.sample),at=time(data.asOf);
@@ -150,7 +209,7 @@
       journal.push({kind,horizon,n,pending,missed,wins,losses,nextDue,examples,
         median:n?median:null,market:n?market:null,worst:n?worst:null});
     }
-    return {metrics,index,pairs,journal,sample:data.sample,observed:data.observed,since:data.since};
+    return {metrics,index,pairs,journal,research:normalizeResearch(data.research,at),sample:data.sample,observed:data.observed,since:data.since};
   }
   function pairCorrelation(data,a,b){
     const left=data?.index.get(a),right=data?.index.get(b);
@@ -302,6 +361,14 @@
         }
       }
       result.score=Math.max(0,...result.events.map(e=>e.score));
+    }
+    // The rank always uses the aligned 24h return, independently of display settings.
+    for(const phase of Object.keys(ROTATIONS)){
+      const members=eligible.map(c=>byId.get(c.id).rotation).filter(r=>r?.phase===phase).sort((a,b)=>b.day-a.day);
+      members.forEach((r,i)=>{
+        r.rank=i&&members[i-1].day===r.day?members[i-1].rank:i+1;
+        r.total=members.length;
+      });
     }
     return {byId,price,activity,market,tf,reference,referenceCount:eligible.length,current,minPeers:MIN_PEERS};
   }

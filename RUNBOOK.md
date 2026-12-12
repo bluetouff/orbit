@@ -47,6 +47,7 @@ sudo install -d -m 755 /opt/orbit
 sudo install -o root -g root -m 0755 build_snapshot.py /opt/orbit/
 sudo install -o root -g root -m 0644 orbit_health.py /opt/orbit/
 sudo install -o root -g root -m 0644 orbit_indicators.py /opt/orbit/
+sudo install -o root -g root -m 0644 orbit_research.py /opt/orbit/
 sudo install -o root -g root -m 0755 scripts/validate_snapshot.py /opt/orbit/validate_snapshot.py
 
 sudo install -d -m 755 /var/www/html/orbit
@@ -306,10 +307,51 @@ The collector uses Python's standard SQLite module. The service creates
 0700, database 0600). Keep this private state off the web and out of release
 archives, protect the volume and backups with encryption at rest and observe
 the [CoinGecko API terms](https://www.coingecko.com/en/api_terms), including
-purging stored data on termination. New collections expire entry prices
+purging stored data on termination. The original rolling tables expire entry prices
 after seven days, event statistics after 30 days and daily changes/turnover
 after 90 days plus the current sample. The current daily anchor is retained
-for calculating the next change. No extra API calls or backfill are used.
+for calculating the next change. Research uses the same market observations.
+
+### Research release and integrity
+
+Use the ordinary coordinated `deploy_release.py` procedure above. Do not
+reinstall or restart a running pilot. The first successful research transaction
+captures remaining legacy entries, daily rows, events and their original
+metadata before any rolling deletion. These rows remain separate from
+prospective results. Nothing reconstructs data that had already expired.
+
+The private ledger has no automatic expiry while the data license permits
+retention. It grows over time. Monitor disk use and reserve space for SQLite,
+its transaction journal and encrypted backups. Use a consistent SQLite
+backup, never a copy taken during a write. Neither the database nor provider
+data belong in Git, release packages or the document root. Restrict backups
+like the original and purge them with the data if required.
+
+Each frame includes a version, sequence and receipt time. The chain hashes
+the 32 previous digest bytes (initially zero) followed by canonical UTF-8 JSON
+before compression. UTC seals cover the previous day's final frame, even
+when the day was partial. Gap counts cover recorded failures only. A silent
+outage leaves no records. Retain the public SHA-256 separately to detect
+truncation or rewriting. An administrator with write access could replace
+the entire store and unanchored hashes.
+
+The collector fetches [l0g risk](https://l0g.fr/api/v1/risk.json) at most
+once per 15 minutes after the early quote publication. A later market
+observation can use that context for up to 30 minutes from generation.
+Unavailable context does not block quotes. No new CoinGecko call is made.
+
+After activation, run from the repository root.
+
+```bash
+python3 scripts/verify_collection.py --research --sentiment
+sudo /usr/bin/python3 -B -m scripts.research_report
+```
+
+The public check requires two distinct market and ledger advances. The
+private read-only check streams and verifies the entire chain and daily
+counts. Add `--anchor HEX_DIGEST` for a previously recorded public fingerprint
+or `--day YYYY-MM-DD` for a private daily breakdown. A rollback leaves the
+store in place. The former collector does not write new research frames.
 
 The Demo postflight requires a versioned indicator block matched to the
 market fetch. On subsequent local statistics failures the collector logs
@@ -564,6 +606,19 @@ requires 30 distinct classified authors for that asset in a covered window.
 It is the bullish minus bearish count divided by all classified authors.
 These gates measure availability. Classification accuracy requires a separate
 review. No automatic publication or signal-journal insertion occurs at expiry.
+
+For private analysis on demand, run
+`sudo /usr/bin/python3 -B -m scripts.research_report --bluesky` from the checkout.
+Only the aggregate report is read. Baskets are asset mention proxies for
+AI, DeFi, oracles, networks, memes and Bitcoin. RWA is uncovered. Mentions
+can overlap across assets, so never sum authors. The first seven complete
+covered windows provide a baseline. Activity doubles at a ratio of two to
+that median. Cooling requires the preceding window to be at least twice
+the baseline and the current one at or below it. A zero baseline, missing
+coverage or an unfinished window provides no classification. USD moves
+during and after each window require archived endpoint quotes within ten
+minutes of the pilot boundaries. Missing endpoints stay empty. Do not
+distribute the report or infer predictive performance from this short pilot.
 
 To stop the experiment independently, including before a full rollback, run
 `sudo systemctl disable --now orbit-bluesky.service`. Use the printed

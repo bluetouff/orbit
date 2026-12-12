@@ -59,6 +59,33 @@ function history(){
     pairIds:['bitcoin','tether','asset-2'],pairs:[.8,-.4,null],journal:[{kind:'recovering',horizon:7,n:1,median:5,worst:5,market:2,wins:1,losses:0,missed:0,pending:1}]};
   return data;
 }
+test('rank among 24h peers respects ties, phase and screened exclusions independently of the visible period',()=>{
+  const data=fixture();
+  data.coins[1][C.TF['24h']]=7;
+  data.coins[2][C.TF['24h']]=6;
+  data.coins[3][C.TF['24h']]=6;
+  data.coins[4][C.TF['7d']]=-20;
+  const s=C.normalizeSnapshot(data);
+  for(const tf of Object.keys(C.TF)){
+    const all=C.analyze(s,tf,now).byId,subset=C.analyze(s,tf,now,'screened').byId;
+    assert.equal(all.get('asset-2').rotation.rank,2);
+    assert.equal(all.get('asset-3').rotation.rank,2);
+    assert.equal(all.get('asset-5').rotation.rank,4);
+    assert.equal(subset.get('asset-2').rotation.rank,1);
+    assert.equal(subset.get('asset-2').rotation.total,21);
+    assert.equal(subset.get('tether').rotation.rank,undefined);
+  }
+});
+test('research strips unmeasured returns, premature downgrades and unavailable macro cohorts',()=>{
+  const data=history();
+  const row={n:2,missed:0,kind:'leading',hours:24,scope:'all',grade:'building',median:1,nextDue:null};
+  data.indicators.research={since:stamp,observed:stamp,version:1,sequence:2,seals:[],hash:'a'.repeat(64),
+    windows:[row,{...row,scope:'us/calm'},{...row,kind:'constructor'},{...row,kind:'lagging',grade:'weakened'}]};
+  const result=C.normalizeSnapshot(data).indicators.research;
+  assert.equal(result.windows.length,1);assert.equal(result.windows[0].median,undefined);
+  data.indicators.research.hash='<script>';
+  assert.equal(C.normalizeSnapshot(data).indicators.research,null);
+});
 test('triangular correlation lookup is symmetric, handles zero variance and unknown pairs',()=>{
   const s=C.normalizeSnapshot(history()).indicators;
   assert.equal(C.pairCorrelation(s,'bitcoin','asset-2'),-.4);

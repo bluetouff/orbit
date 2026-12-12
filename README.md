@@ -16,6 +16,7 @@ no client-side secret, self-hosted logos.**
 ```text
 build_snapshot.py            builder (stdlib only): APIs -> /var/lib/orbit/orbit.json + logos
 orbit_indicators.py          private daily statistics and tracked signal outcomes
+orbit_research.py            prospective cohorts, dated macro context and private evidence
 env.example                  template for /etc/orbit/orbit.env
 web/
   index.html                 page shell (external assets, strict CSP, no inline JS)
@@ -37,6 +38,8 @@ scripts/
   validate_snapshot.py       validates the public orbit.json contract
   preview.py                 loopback preview using public or local real snapshots
   verify_collection.py       read-only proof of two crypto collection renewals
+  orbit_mcp.py               public research tools over stdio
+  research_report.py         private read-only ledger verification and pilot review
   deploy_front.py            immutable static release with guarded rollback
   deploy_release.py          coordinated collector + frontend release
   deploy_sentiment.py        guarded release with a separate private Bluesky pilot
@@ -184,6 +187,42 @@ CoinGecko's [market endpoint contract](https://docs.coingecko.com/reference/coin
 documents the return horizons and `last_updated` field. This field is an upstream
 update timestamp, not proof that every constituent exchange traded at that moment.
 There is no backtest or independently calibrated predictive-confidence score.
+
+## Orbit Research API
+
+[Orbit Research](https://orbit.l0g.fr/#research) reads `indicators.research` version 1 from
+[the shared JSON snapshot](https://orbit.l0g.fr/data.json). This is a static read-only
+API. Require current market status, matching `indicators.asOf` and a dated BTC quote.
+Missing or unrecognized research data means unavailable. See the [method](web/docs/en/index.html#research).
+
+* `observed` is the market retrieval time for this record. `since` is the start
+  of prospective tracking. The legacy journal has an independent start date.
+* `ranks` uses CoinGecko IDs and the full reference. `recovery` records the first
+  observed reversal after broad weakness. `macro` contains only information
+  already received at detection from [l0g Lab](https://l0g.fr/api/v1/risk.json)
+  ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), selected fields and normalized UTC dates).
+* `windows` groups by `kind`, `hours` and `scope` (all, rank third or current
+  nominal instrument/level). `n` and `missed` count windows. `nextDue` is nullable.
+  Returns are USD percentages, peer gaps are percentage points and wins are
+  counts. Scores stay absent for building or limited groups.
+* `sequence` and `hash` identify the last market record. `seals` lists the last
+  90 closed UTC dates with episode counts, collection counts and recorded gaps.
+  Link to `https://orbit.l0g.fr/#research/YYYY-MM-DD` for a dated digest. Cite
+  the day and full hash together. A hash is not an external timestamp.
+
+Run `python3 scripts/orbit_mcp.py` from the checkout as a local stdio server.
+It supports [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/schema)
+and [2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle).
+It fetches only the fixed public Orbit feed, caches for up to 30 seconds, and
+rejects stale market data. No credentials, account, SQL or local database needed.
+
+| Tool | Required arguments |
+| --- | --- |
+| `orbit_research` | None |
+| `orbit_resilience` | `asset` (CoinGecko ID) |
+| `orbit_signal_stats` | `hours` (1, 24, 168 or 720) |
+| `orbit_precedents` | `asset`, `hours` |
+| `orbit_daily_digest` | `day` (YYYY-MM-DD, UTC) |
 
 ## Checks
 

@@ -1,7 +1,7 @@
 'use strict';
 // Deferred alongside app.js. All watchlist operations stay in the current document.
-const insight={view:'rotation',risk:30,journal:1,pair:null};
-const insightLabels={rotation:'BTC rotations · 7D',risk:'Watchlist risk',journal:'Signal results',sentiment:'Market sentiment'};
+const insight={view:'rotation',risk:30,journal:1,pair:null,research:24,scope:'all'};
+const insightLabels={rotation:'BTC rotations · 7D',risk:'Watchlist risk',journal:'Signal results',sentiment:'Market sentiment',research:'Orbit Research'};
 
 function wireInsights(){
   document.querySelectorAll('[data-base]').forEach(b=>b.addEventListener('click',()=>changeSetting('base',b.dataset.base)));
@@ -9,6 +9,17 @@ function wireInsights(){
     insight.view=b.dataset.insight;
     renderInsight();openDialog('insightDialog');$('insightDialog').scrollTop=0;
   }));
+  function researchLink(){
+    if(!/^#research(?:\/\d{4}-\d{2}-\d{2})?$/.test(location.hash))return;
+    insight.view='research';renderInsight();
+    if(!$('insightDialog').open)openDialog('insightDialog');
+    $('insightDialog').scrollTop=0;
+  }
+  window.addEventListener('hashchange',researchLink);
+  $('insightDialog').addEventListener('close',()=>{
+    if(location.hash.startsWith('#research'))history.replaceState(null,'',location.pathname+location.search);
+  });
+  researchLink();
   $('insightMethod').addEventListener('click',()=>openDialog('methodDialog'));
 }
 function renderBreadth(){
@@ -60,6 +71,7 @@ function assetHistory(c,result){
       const line=el('div','metric-line');
       line.append(metric('First six days',pct(r.first)),metric('Last 24 hours',pct(r.day)),metric('7D',pct(r.week)));
       section.append(el('b','phase '+r.phase,C.ROTATIONS[r.phase]),line);
+      precedent(section,r);
     }else section.append(insightNote('Aligned comparisons unavailable'));
   }
   section.append(el('h3','','Activity and risk'));
@@ -120,6 +132,7 @@ function renderRotations(box){
     grid.append(row);
   }
   box.append(grid,insightNote(t('Aligned excluding BTC · selection {n} · reference {m}',{n:items.length,m:universe.length})));
+  leaders(box,universe);
   const changes=items.filter(c=>['fading','recovering'].includes(rotation(c).phase))
     .sort((a,b)=>Math.abs(rotation(b).day)-Math.abs(rotation(a).day));
   if(changes.length){
@@ -315,11 +328,130 @@ function renderVotes(box,only){
   }
   if(!only)wrap.append(insightNote('These readings do not affect market signals.'));
 }
+function rankText(r){
+  return t('24H rank in this phase · {rank}/{total}',{rank:r.rank,total:r.total});
+}
+function precedent(section,r){
+  if(!r?.rank)return;
+  section.append(insightNote(rankText(r)));
+  if(state.settings.reference!=='all'||r.total<10||r.phase==='neutral')return;
+  const band=r.rank<=r.total/3?'top':r.rank>2*r.total/3?'bottom':'middle';
+  const w=historical()?.research?.windows.find(x=>x.kind===r.phase&&x.scope===band&&x.hours===24);
+  if(!w)return;
+  section.append(insightNote(t('Past entries in this third · {n} windows at +24H',{n:w.n})));
+  if(Number.isFinite(w.median))section.append(researchMetrics(w));
+  else section.append(insightNote(w.grade==='limited'?'Too many missing observations':'At least 10 measured windows required.'));
+}
+function leaders(box,universe){
+  const r=c=>eventsFor(c)?.rotation;
+  const weak=universe.filter(c=>r(c)?.phase==='lagging'&&r(c).rank).sort((a,b)=>r(a).rank-r(b).rank);
+  if(!weak.length)return;
+  box.append(el('h3','','Relative resilience'),insightNote('These assets lost the least ground against BTC over 24H among persistent laggards.'));
+  for(const c of weak.slice(0,5)){
+    const row=button('','episode-link resilience',()=>openAsset(c.id)),v=r(c);
+    row.id='resilience-'+c.id;
+    row.append(el('b','',c.symbol.toUpperCase(),false),el('span','muted',v.rank+'/'+v.total),el('strong','',pct(v.day)));
+    box.append(row);
+  }
+}
+function researchMetrics(w){
+  const grid=el('div','metric-line');
+  grid.append(metric('Median return',pct(w.median)),metric('BTC',pct(w.btc)),metric('Comparable assets',pct(w.control)),
+    metric('Beat BTC',rateText(100*w.wins/w.n)),metric('Worst drawdown',pct(w.worst)),metric('Gap vs peers',decimal(w.edge)+' '+t('pts')));
+  if(w.falseSignals!=null)grid.append(metric('Direction missed',w.falseSignals+'/'+w.n),metric('Last 10',w.recentFalse+'/10'));
+  return grid;
+}
+const researchNames={us:'United States',eu:'Europe',yen:'Yen',energie:'Energy',debt:'Debt'};
+const riskLevels={calm:'Calm',moderate:'Moderate',elevated:'Elevated',stress:'Stress',crisis:'Crisis'};
+function renderResearch(box){
+  const data=historical()?.research;
+  if(!data){box.append(insightNote('Research history unavailable'));return;}
+  const intro=el('div','tracking-summary');
+  intro.append(el('b','','Orbit Black Box'),el('span','',t('Observation {seq} · {date}',{seq:data.sequence,date:date(data.observed)})));
+  box.append(intro);
+  const seal=location.hash.match(/^#research\/(\d{4}-\d{2}-\d{2})$/)?.[1];
+  if(seal){
+    const archived=data.seals.find(x=>x.day===seal);
+    box.append(el('h3','',seal+' UTC',false),archived?el('code','seal',archived.hash,false):insightNote('This day is unavailable in the public archive.'));
+    if(archived){
+      box.append(insightNote(t('{n} market observations · {gaps} recorded failures',{n:archived.collections,gaps:archived.gaps})));
+      for(const [kind,count] of archived.events.sort((a,b)=>b[1]-a[1])){
+        const row=el('div','insight-heading');
+        row.append(el('span','',journalLabel(kind)),el('b','',String(count)));box.append(row);
+      }
+    }
+    box.append(insightNote('The figures below describe the latest observation.'));
+  }
+  leaders(box,coins().filter(c=>state.settings.reference==='all'||!C.referenceGroup(c.id)));
+  const pool=data.recovery;
+  if(pool){
+    box.append(el('h3','','First recoveries against BTC'),insightNote(t('{n} assets behind BTC at {date}',{n:pool.total,date:date(pool.start)})));
+    if(pool.first.length){
+      const ids=pool.first.map(k=>byId(k)?.symbol.toUpperCase()||k);
+      box.append(el('b','phase recovering',ids.slice(0,8).join(' · ')+(ids.length>8?' +'+(ids.length-8):''),false),
+        insightNote(t('Above +0.5% at {date}',{date:date(pool.recovered)})));
+    }else box.append(insightNote('Waiting for a 24H return above +0.5% against BTC.'));
+  }
+  contextHeading(box,'Macro backdrop','l0g.fr','https://l0g.fr/api/v1/risk.json');
+  const macro=el('div','research-macro');
+  for(const [key,name] of Object.entries(researchNames)){
+    const r=data.macro.find(x=>x.key===key),card=el('div','research-reading');
+    card.append(el('span','',name),el('b','',r?r.value+'/100':t('Unavailable'),false));
+    if(r)card.append(el('small','',r.nominal?riskLevels[r.tone]:'Fallback · excluded'));
+    if(r)card.title=t('Observed {date} · Published {published}',{date:date(r.observed),published:date(r.published)});
+    macro.append(card);
+  }
+  box.append(macro,insightNote('Each index has its own scale. Select a context to compare entries made at the same risk level.'));
+  box.append(el('h3','','Historical precedents'));
+  horizonButtons(box,[[1,'+1H'],[24,'+24H'],[168,'+7D'],[720,'+30D']]);
+  const scope=el('select','research-scope'),label=el('label','research-label','Compare with');
+  scope.id='researchScope';
+  const choices=[['all','All entries'],['top','Rotations · top third'],['middle','Rotations · middle third'],['bottom','Rotations · bottom third']];
+  for(const r of data.macro)if(r.nominal)choices.push([r.key+'/'+r.tone,t(researchNames[r.key])+' · '+t(riskLevels[r.tone])]);
+  if(!choices.some(([key])=>key===insight.scope))insight.scope='all';
+  for(const [key,text] of choices)scope.add(new Option(t(text),key));
+  scope.value=insight.scope;
+  scope.addEventListener('change',()=>{insight.scope=scope.value;renderInsight();});
+  label.append(scope);box.append(label);
+  const windows=data.windows.filter(w=>w.hours===insight.research&&w.scope===insight.scope).sort((a,b)=>b.n-a.n||a.kind.localeCompare(b.kind));
+  box.append(insightNote(t('Non-overlapping windows per signal since {date}. At least 10 measured and 80% coverage required.',{date:date(data.since)})));
+  if(!windows.length)box.append(insightNote('No episodes recorded yet.'));
+  const pending=windows.filter(w=>!w.n&&!w.missed&&w.nextDue).sort((a,b)=>C.time(a.nextDue)-C.time(b.nextDue));
+  if(pending.length){
+    const waiting=el('section','result-row');
+    waiting.append(el('h3','','First measurements pending'),
+      insightNote(t('Next measurement from {date}',{date:date(pending[0].nextDue)})),
+      insightNote(pending.map(w=>journalLabel(w.kind)).join(' · ')));
+    box.append(waiting);
+  }
+  for(const w of windows.filter(w=>!pending.includes(w))){
+    const row=el('section','result-row'),heading=el('div','insight-heading');
+    heading.append(el('h3','',journalLabel(w.kind)),el('b','',t('{n} measured · {missed} missing',{n:w.n,missed:w.missed})));
+    row.append(heading);
+    if(w.grade==='weakened')row.append(el('b','phase fading','Weakened against BTC and peers'));
+    if(w.grade==='limited')row.append(insightNote('Too many missing observations'));
+    if(Number.isFinite(w.median))row.append(researchMetrics(w));
+    else if(w.nextDue)row.append(insightNote(t('Next measurement from {date}',{date:date(w.nextDue)})));
+    box.append(row);
+  }
+  const archive=el('section','result-row');
+  archive.append(el('h3','','Daily fingerprints · SHA-256'),insightNote('The last observation of each UTC day is sealed on the next collection.'));
+  const links=el('div','seal-links');
+  for(const s of data.seals){
+    const link=el('a','',s.day,false);link.href='#research/'+s.day;links.append(link);
+  }
+  const api=el('a','','Research data · JSON');api.href='./data.json';api.target='_blank';api.rel='noopener noreferrer';
+  const method=el('a','','Methodology');method.href=OrbitI18n.language==='fr'?'./docs/#research':'./docs/en/#research';
+  method.target='_blank';method.rel='noopener noreferrer';
+  archive.append(el('code','seal',data.hash,false),links);
+  const refs=el('div','seal-links');refs.append(api,method);archive.append(refs);box.append(archive);
+}
 function renderInsight(){
   const box=$('insightContent'),dialog=$('insightDialog'),scroll=dialog.scrollTop;
   const focus=box.contains(document.activeElement)?document.activeElement.id:null;
   $('insightTitle').textContent=t(insightLabels[insight.view]);box.replaceChildren();
   if(insight.view==='rotation')renderRotations(box);
+  else if(insight.view==='research')renderResearch(box);
   else if(insight.view==='risk')renderRisk(box);
   else if(insight.view==='sentiment'){renderBitcoinIndex(box);renderVotes(box);}
   else renderJournal(box);
