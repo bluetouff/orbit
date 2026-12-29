@@ -273,21 +273,26 @@ html.legal-html,html.legal-html body{min-height:100%;height:auto;overflow:auto}.
 .bubble-anomaly,[data-signal-ring=anomaly]{--ring:var(--gold)}
 .bubble-pattern,[data-signal-ring=pattern]{--ring:var(--cyan)}
 #bubbleFields{display:flex;min-height:clamp(280px,calc(var(--bubble-count) * 4.1px),410px);flex:1 0 auto;gap:8px}
-.bubble-lane{display:flex;flex-direction:column;min-width:150px;flex:1 1 0;padding:0 6px 6px;border-radius:14px;--lane:156 172 186;background:linear-gradient(180deg,rgb(var(--lane)/.07),transparent 70%),#0d1012;border:1px solid rgb(var(--lane)/.14)}
-.bubble-lane[data-side=behind]{--lane:255 153 148}
-.bubble-lane[data-side=ahead]{--lane:126 235 185}
+.bubble-lane{
+  display:flex;flex-direction:column;min-width:min(174px,100%);flex:var(--lane-weight,1) 1 0;padding:0 6px 6px;border-radius:14px;
+  --lane:156 172 186;border:1px solid rgb(var(--lane)/.14);background-color:#111626;
+  background-image:radial-gradient(rgb(var(--lane)/.13) .6px,transparent .8px),linear-gradient(155deg,rgb(var(--lane)/.055),transparent 90%);
+  background-size:19px 19px,auto;
+}
+.bubble-lane[data-side=behind]{--lane:255 153 164}
+.bubble-lane[data-side=ahead]{--lane:123 240 206}
 .bubble-title{flex:none;padding:9px 5px 7px;gap:8px;color:rgb(var(--lane));font-size:13px;line-height:1.25;font-weight:600;margin:0}
 .bubble-title span{font-size:12px;background:rgb(var(--lane)/.13);padding:2px 7px;border-radius:12px}
 .bubble-space{position:relative;flex:1;min-height:0}
 .orbit-bubble{
-  --rgb:159 173 190;--shade:#1a222b;position:absolute;top:0;left:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  --rgb:159 173 190;position:absolute;top:0;left:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
   container-type:inline-size;isolation:isolate;border-radius:50%;padding:0;line-height:1.07;
-  background:radial-gradient(ellipse at 38% 30%,rgb(var(--rgb)/.16),transparent 52%),radial-gradient(circle at center,transparent 45%,rgb(var(--rgb)/.16) 80%),var(--shade);
-  box-shadow:inset 0 0 0 1.35px rgb(var(--rgb)/.74),inset 0 -3px 9px rgb(var(--rgb)/.16);
+  border:1.5px solid #91a4bc;background-color:#253046;
+  background-image:radial-gradient(ellipse at 38% 30%,rgb(var(--rgb)/.14),transparent 68%);
 }
-.orbit-bubble[data-tone=up]{--rgb:98 238 174;--shade:#10352c}
-.orbit-bubble[data-tone=down]{--rgb:255 118 132;--shade:#421f2a}
-.orbit-bubble[data-tone=missing]{--rgb:126 138 149;--shade:#191f23}
+.orbit-bubble[data-tone=up]{--rgb:113 244 206;border-color:#51d5ad;background-color:#103d35}
+.orbit-bubble[data-tone=down]{--rgb:255 136 151;border-color:#f47d90;background-color:#48202e}
+.orbit-bubble[data-tone=missing]{--rgb:126 138 149;border-color:#768596;background-color:#1b222e}
 .orbit-bubble .coin-logo{width:min(23cqi,max(64px,18cqi));height:auto;aspect-ratio:1;margin-bottom:2cqi;background:transparent}
 .orbit-bubble .bubble-name{font-weight:750;font-size:min(max(72px,24cqi),var(--ticker-fit));letter-spacing:-.025em;color:#fff;white-space:nowrap}
 .orbit-bubble .bubble-return{font-weight:600;margin-top:2cqi;font-size:min(max(42px,14cqi),var(--return-fit));color:color-mix(in srgb,rgb(var(--rgb)),white 47%)}
@@ -524,8 +529,8 @@ button.social-reading:hover,button.social-reading:focus-visible{background:#243a
 .orbit-bubble[data-cue=volume]{--glow:#f7c758}
 .orbit-bubble[data-reversal=failed]{--glow:#ffa471}
 .orbit-bubble[data-reversal=weakening]{--ring-badge:#d1adff}
-.bubble-halo{position:absolute;inset:-1px;border-radius:50%;pointer-events:none;border:max(1.5px,.45cqi) solid var(--glow);box-shadow:0 0 max(10px,2.4cqi) color-mix(in srgb,var(--glow) 42%,transparent)}
-[data-match=aligned] .bubble-halo,[data-reversal=confirmed] .bubble-halo{border:max(4px,1cqi) double var(--glow);inset:-3px;box-shadow:0 0 max(14px,3cqi) color-mix(in srgb,var(--glow) 52%,transparent)}
+.bubble-halo{position:absolute;inset:-3px;border-radius:50%;pointer-events:none;border:max(1.5px,.45cqi) solid var(--glow);box-shadow:0 0 max(10px,2.4cqi) color-mix(in srgb,var(--glow) 42%,transparent)}
+[data-match=aligned] .bubble-halo,[data-reversal=confirmed] .bubble-halo{border:max(4px,1cqi) double var(--glow);box-shadow:0 0 max(14px,3cqi) color-mix(in srgb,var(--glow) 52%,transparent)}
 [data-match=split] .bubble-halo{border:max(2px,.65cqi) solid #ffa471;border-left-color:#a6e2fc;border-bottom-color:#a6e2fc}
 [data-reversal=failed] .bubble-halo{border:max(2px,.65cqi) dashed #ffa471}
 .orbit-bubble[data-cue]:not(:hover,:focus-visible){outline:none}
@@ -582,16 +587,10 @@ button.social-reading:hover,button.social-reading:focus-visible{background:#243a
   #analysisMenu .insight-links button{min-height:42px}
   .analysis-nav{gap:8px}
 }
-.bubble-lane{background:radial-gradient(rgb(var(--lane)/.13) .6px,transparent .8px) 0 0/19px 19px,linear-gradient(155deg,rgb(var(--lane)/.055),transparent 90%),#111626}
-.bubble-lane[data-side=behind]{--lane:255 153 164}
-.bubble-lane[data-side=ahead]{--lane:123 240 206}
 .bubble-title{justify-content:center}
 .bubble-lane[data-side=behind] .bubble-title::before{content:"↘"}
 .bubble-lane[data-side=ahead] .bubble-title::before{content:"↗"}
-.orbit-bubble[data-tone=up]{--rgb:113 244 206;--shade:#101d2c}
-.orbit-bubble[data-tone=down]{--rgb:255 136 151;--shade:#221728}
-.orbit-bubble{background:radial-gradient(ellipse at 38% 30%,rgb(var(--rgb)/.09),transparent 65%),var(--shade);box-shadow:inset 0 0 0 1.4px rgb(var(--rgb)/.78)}
-.btc-axis{display:flex;align-items:center;justify-content:center;order:1;align-self:stretch;background:linear-gradient(transparent,#c98c40,transparent) center/1px 100% no-repeat}
+.btc-axis{display:flex;flex:none;align-items:center;justify-content:center;order:1;align-self:stretch;background:linear-gradient(transparent,#c98c40,transparent) center/1px 100% no-repeat}
 .bubble-lane+.bubble-lane{order:2}
 #bubbleBenchmark{
   order:0;position:relative;display:flex;flex-direction:column;justify-content:center;gap:4px;padding:6px;
@@ -614,14 +613,12 @@ button.social-reading:hover,button.social-reading:focus-visible{background:#243a
 #bubbleFields.solo .bubble-empty{margin:0}
 #bubbleFields.single{flex-direction:column;row-gap:7px}
 #bubbleFields.single .btc-axis{order:-1;flex:0 0 40px;background:none}
-#bubbleFields.single .bubble-lane{flex-grow:1}
 #bubbleFields.single #bubbleBenchmark{
   flex-direction:row;width:auto;aspect-ratio:auto;gap:7px;padding:5px 12px;border-radius:25px;box-shadow:none;font-size:13px
 }
 @container(max-width:750px){
   #bubbleFields:not(.solo){flex-direction:column;flex-wrap:nowrap;row-gap:7px}
   #bubbleFields:not(.solo) .bubble-lane{min-height:135px}
-  #bubbleFields:not(.single) .bubble-lane{flex-grow:var(--lane-weight)}
   #bubbleFields:not(.solo) .btc-axis{background:none;flex:0 0 auto;height:auto}
   #bubbleFields:not(.solo) #bubbleBenchmark{
     flex-direction:row;width:auto;aspect-ratio:auto;gap:6px;padding:5px 11px;border-radius:25px;box-shadow:none;font-size:12px

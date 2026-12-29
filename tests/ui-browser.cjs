@@ -262,8 +262,13 @@ async function main(){
       assert.ok(await page.evaluate(()=>{
         const rect=selector=>document.querySelector(selector).getBoundingClientRect();
         const donation=rect('.project-links .support-link'),btc=rect('#bubbleBenchmark'),area=rect('#bubbleFields');
+        const left=rect('.bubble-lane[data-side=behind]'),right=rect('.bubble-lane[data-side=ahead]');
+        const stacked=getComputedStyle(document.querySelector('#bubbleFields')).flexDirection==='column';
+        const between=stacked
+          ?left.bottom<=btc.top&&btc.bottom<=right.top&&Math.abs(btc.left+btc.width/2-area.left-area.width/2)<2
+          :left.right<=btc.left&&btc.right<=right.left&&Math.abs(btc.left+btc.width/2-(left.right+right.left)/2)<2;
         return document.documentElement.scrollWidth<=innerWidth&&rect('#bubbleView').bottom<=rect('.map-footer').top+1&&
-          btc.width>0&&Math.abs(btc.left+btc.width/2-area.left-area.width/2)<2&&
+          btc.width>0&&between&&
           donation.width>=32&&donation.height>=32&&donation.left>=0&&donation.right<=innerWidth&&
           rect('#orbitBrief').bottom<=rect('.map-section').bottom+1&&
           (innerWidth<1260||(rect('.app-header').height<=85&&rect('#bubbleFields').height>=innerHeight*.72))&&
@@ -271,12 +276,39 @@ async function main(){
           [...document.querySelectorAll('.orbit-bubble')].every(b=>{
             const r=b.getBoundingClientRect(),box=b.parentElement.getBoundingClientRect();
             const name=b.querySelector('.bubble-name').getBoundingClientRect();
-            return name.width>0&&name.width<=r.width+1&&r.width>0&&r.left>=box.left-1&&r.right<=box.right+1&&r.top>=box.top-1&&r.bottom<=box.bottom+1;
+            const style=getComputedStyle(b);
+            return style.backgroundColor!=='rgba(0, 0, 0, 0)'&&style.borderTopStyle==='solid'&&parseFloat(style.borderTopWidth)>=1&&
+              name.width>0&&name.width<=r.width+1&&r.width>0&&r.left>=box.left-1&&r.right<=box.right+1&&r.top>=box.top-1&&r.bottom<=box.bottom+1;
           });
       }),'bubble layout '+width);
     }
     await page.locator('.orbit-bubble[tabindex="0"]').focus();await page.keyboard.press('ArrowRight');
     assert.equal(await page.locator('.orbit-bubble[tabindex="0"]:focus').count(),1);
+    // Keep 98 comparable assets and reverse the imbalance without reloading.
+    for(const behind of [9,89,49]){
+      await page.evaluate(n=>{
+        state.snapshot.coins.forEach((coin,i)=>{
+          coin[C.TF['24h']]=i===0||i===99?0:i<=n?-1:1;
+        });
+        render();
+      },behind);
+      for(const [width,height] of [[1705,855],[390,844]]){
+        await resizeBubbles(width,height);
+        const {counts,share,colors}=await page.evaluate(()=>{
+          const lanes=[...document.querySelectorAll('.bubble-lane')];
+          const area=document.querySelector('#bubbleFields').getBoundingClientRect();
+          const btc=document.querySelector('#bubbleBenchmark').getBoundingClientRect();
+          const stacked=getComputedStyle(document.querySelector('#bubbleFields')).flexDirection==='column';
+          const share=stacked?(btc.top+btc.height/2-area.top)/area.height:(btc.left+btc.width/2-area.left)/area.width;
+          return {counts:lanes.map(l=>l.querySelectorAll('.orbit-bubble').length),share,
+            colors:lanes.map(l=>getComputedStyle(l.querySelector('.orbit-bubble')).backgroundColor)};
+        });
+        assert.deepEqual(counts,[behind,98-behind]);
+        assert.notEqual(colors[0],colors[1]);
+        assert.ok(behind===9?share<.3:behind===89?share>.7:Math.abs(share-.5)<.01,'BTC position '+share+' at '+width);
+      }
+    }
+    await resizeBubbles(1440,950);
     await page.reload();await page.locator('#bubbleBenchmark').waitFor();
     assert.equal(await page.locator('.orbit-bubble').count(),0);
     await page.locator('[data-view=market]').click();

@@ -366,7 +366,7 @@ unavailable in the interface even when that coverage check passes.
 
 ## Bubbles, list and statistical reference
 
-The Analysis menu opens all six analytical tools. Bubbles centres bitcoin between the two groups and keeps its return in USD. Selecting it during replay reads only the archived observation. The blue
+The Analysis menu opens all six analytical tools. In Bubbles, bitcoin separates the two groups. Its position adjusts to the space each group needs, and its return stays in USD. Selecting it during replay reads only the archived observation. The blue
 counter isolates gains that lag BTC or losses that beat BTC. The 24H view also
 marks confirmed rebounds and false starts from Radar. Open the market directly
 with `?view=bubbles`. All three layouts preserve the watchlist, horizon and filter.

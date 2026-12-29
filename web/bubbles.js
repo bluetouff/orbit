@@ -428,14 +428,15 @@ const OrbitBubbles=(()=>{
   }
   function position(){
     if(!fields.length)return;
-    // Desktop keeps BTC on the centre line. Stacked lanes share the
-    // available height according to the space their circles need.
-    if(fields.length===2&&getComputedStyle($('bubbleFields')).flexDirection==='column'){
+    // Divide the usable space on either side of BTC, excluding the benchmark
+    // and headings. Both groups still use the same radius scale.
+    if(fields.length===2){
       const [a,b]=fields;
-      const height=a.box.clientHeight+b.box.clientHeight;
-      const width=Math.min(a.box.clientWidth,b.box.clientWidth);
-      if(!width||!height)return;
-      const share=laneShare(height,width,a.weights,b.weights);
+      const stacked=getComputedStyle($('bubbleFields')).flexDirection==='column';
+      const length=stacked?a.box.clientHeight+b.box.clientHeight:a.box.clientWidth+b.box.clientWidth;
+      const cross=stacked?Math.min(a.box.clientWidth,b.box.clientWidth):Math.min(a.box.clientHeight,b.box.clientHeight);
+      if(!length||!cross)return;
+      const share=laneShare(length,cross,a.weights,b.weights);
       a.box.parentElement.style.setProperty('--lane-weight',share);
       b.box.parentElement.style.setProperty('--lane-weight',1-share);
     }
@@ -592,7 +593,6 @@ const OrbitBubbles=(()=>{
     heading.append(el('span','',String(items.length),false));
     const box=el('div','bubble-space'),buttons=items.map(x=>makeButton(x));
     const weights=items.map(x=>x.weight);
-    section.style.setProperty('--lane-weight',weights.reduce((s,n)=>s+n,0));
     box.append(...buttons);section.append(heading,box);$('bubbleFields').append(section);
     const seeds=items.map(x=>previous.get(x.coin.id));
     fields.push({box,buttons,weights,seeds});
