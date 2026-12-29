@@ -16,7 +16,7 @@ async function main(){
     if(process.argv[2]){
       const release=JSON.parse(await fs.readFile(process.argv[2],'utf8'));
       for(const [name,body] of Object.entries(release.assets)){
-        const type=name.endsWith('.js')?'application/javascript':name.endsWith('.css')?'text/css':name.endsWith('.svg')?'image/svg+xml':'text/plain';
+        const type=name.endsWith('.js')?'application/javascript':name.endsWith('.css')?'text/css':name.endsWith('.svg')?'image/svg+xml':name.endsWith('.webp')?'image/webp':'text/plain';
         await page.route(origin+'/releases/'+release.revision+'/'+name,r=>r.fulfill({body:Buffer.from(body,'base64'),contentType:type}));
       }
       await page.route(origin+'/web/',r=>r.fulfill({body:release.pages['index.html'],contentType:'text/html'}));

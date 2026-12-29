@@ -118,11 +118,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             file = (WEB / relative.lstrip("/")).resolve()
             if file.is_dir():
                 file = file / "index.html"
-            if not file.is_relative_to(WEB) or file.suffix not in {".html", ".js", ".css", ".svg"} or not file.is_file():
+            screenshot = file.parent == WEB / "screens" and file.suffix == ".webp"
+            if not file.is_relative_to(WEB) or not file.is_file() or (
+                    not screenshot and file.suffix not in {".html", ".js", ".css", ".svg"}):
                 self.send_error(404)
                 return
             body = file.read_bytes()
-            content_type = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+            content_type = "image/webp" if screenshot else mimetypes.guess_type(file.name)[0] or "application/octet-stream"
         if body is None:
             self.send_error(503, "Public source unavailable")
             return

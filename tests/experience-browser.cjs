@@ -14,7 +14,7 @@ async function main(){
     await page.goto(origin+'/web/');await page.waitForFunction(()=>state.snapshot);
     assert.equal(await page.locator('html').getAttribute('lang'),'fr');
     assert.match(await page.locator('#buildWatchlist').textContent(),/Choisir mes actifs/);
-    assert.match(await page.locator('.home-copy').textContent(),/Repérez les cryptos/);
+    assert.match(await page.locator('.home-copy').textContent(),/Comparez les cryptos au bitcoin/);
     assert.match(await page.locator('#mapSummary').textContent(),/^6 actifs/);
     assert.doesNotMatch(await page.locator('#mapSummary').textContent(),/indisponibles/);
     assert.equal(await page.locator('.support-link').getAttribute('href'),'https://l0g.fr/soutenir/');

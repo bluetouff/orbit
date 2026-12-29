@@ -25,9 +25,9 @@
       <a id="homeLink" class="brand" href="?view=home" aria-label="Orbit2 home"><img src="orbit.svg" width="34" height="34" alt=""><h1>Orbit<span>2</span></h1></a>
       <nav class="site-nav" aria-label="Navigation">
         <a href="?view=home" id="navHome">Home</a>
-        <a href="?view=bubbles">App</a>
         <a href="?view=faq" id="navFaq">FAQ</a>
         <a href="docs/en/" data-docs="">Method</a>
+        <a href="?view=bubbles" class="launch-app">Open Orbit <span aria-hidden="true">↗</span></a>
       </nav>
       <a class="wordmark-note" href="https://l0g.fr/">by l0g Lab</a>
       <div id="marketSummary" class="market-summary"></div>
@@ -39,7 +39,6 @@
         </a>
       </nav>
       <div class="language-control" role="group" aria-label="Language"><button data-lang="fr" lang="fr" aria-pressed="false">FR</button><button data-lang="en" lang="en" aria-pressed="true">EN</button></div>
-      <a href="?view=bubbles" class="launch-app">Open Orbit <span aria-hidden="true">↗</span></a>
       <div class="header-actions">
         <button class="icon-button" id="manageBtn" title="Manage watchlist" aria-label="Manage watchlist"><img class="icon" src="icons/plus.svg" alt=""></button>
         <button class="icon-button" id="fullscreenBtn" title="Full screen" aria-label="Full screen"><img class="icon" src="icons/maximize.svg" alt=""></button>
@@ -62,14 +61,26 @@
     <section id="homeIntro" class="home-intro" aria-labelledby="homeTitle" hidden>
       <div class="atlas-hero">
         <div class="atlas-copy">
-          <p class="atlas-kicker">Crypto market / 24h in USD</p>
-          <h2 id="homeTitle">Who’s beating <span>Bitcoin?</span></h2>
-          <p class="home-copy">See which assets are pulling ahead, falling behind or changing direction.</p>
+          <h2 id="homeTitle" class="atlas-kicker">Crypto market / 24h in USD</h2>
+          <button type="button" id="exploreMarket" class="launch-app">
+            <svg class="launch-orbit" aria-hidden="true" viewBox="0 0 84 84" width="84" height="84">
+              <circle cx="42" cy="42" r="32" fill="#082323"/>
+              <g class="launch-track" fill="none" stroke-width="1.5">
+                <ellipse cx="42" cy="42" rx="40" ry="17" stroke="#226b60"/>
+                <path d="M2 42a40 17 0 0 0 80 0" stroke="#89f4dd"/>
+                <circle cx="73" cy="52.75" r="5" fill="#ffcd69" stroke="#102627"/>
+              </g>
+              <path d="M36 32.5a2 2 0 0 1 3-1.7l15 9.5a2 2 0 0 1 0 3.4l-15 9.5a2 2 0 0 1-3-1.7Z" fill="#9bffe1"/>
+            </svg>
+            <span>Launch Orbit<sup>2</sup></span>
+            <svg class="launch-arrow" aria-hidden="true" viewBox="0 0 32 32" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16h24M17 5l11 11-11 11"/></svg>
+          </button>
+          <p class="home-copy">Compare crypto returns with bitcoin, track trading volume and replay the last 24 hours.</p>
           <div class="home-actions">
-            <button id="exploreMarket" class="launch-app">Explore bubbles <img class="icon" src="icons/arrow-right.svg" alt=""></button>
             <button id="buildWatchlist">Build my watchlist <img class="icon" src="icons/star.svg" alt=""></button>
+            <button id="introImport" class="text-button"><img class="icon" src="icons/upload.svg" alt="">Import watchlist</button>
           </div>
-          <div class="atlas-note">Free · No account · Watchlist on your device <button id="introImport" class="text-button">Import watchlist</button></div>
+          <p class="atlas-note">Free · No account · Watchlist on your device</p>
         </div>
         <div id="atlasSky" role="group" aria-label="24h changes in USD">
           <svg viewBox="0 0 640 480" aria-hidden="true" fill="none" stroke="currentColor">
@@ -92,6 +103,19 @@
         <div><dt>Median change</dt><dd id="atlasMedian"></dd></div>
         <div><dt>Bitcoin in USD</dt><dd id="atlasBtc"></dd></div>
       </dl>
+      <section class="view-gallery" aria-labelledby="galleryTitle">
+        <header><h2 id="galleryTitle">Two views of the same market</h2><p>Examples from 29 Dec 2026 · 13:53 UTC · CoinGecko</p></header>
+        <div class="view-pair">
+          <article>
+            <button type="button" data-shot="bubbles" aria-haspopup="dialog"></button>
+            <div><h3>Against bitcoin</h3><button data-explore="bubbles">Open bubbles <span aria-hidden="true">→</span></button></div>
+          </article>
+          <article>
+            <button type="button" data-shot="map" aria-haspopup="dialog"></button>
+            <div><h3>Price moves</h3><button data-explore="map">Open map <span aria-hidden="true">→</span></button></div>
+          </article>
+        </div>
+      </section>
       <div class="atlas-stories">
         <button id="atlasRotation"><b>Who is catching up?</b><span id="atlasRecovery"></span><strong>See rotations</strong></button>
         <a href="#sectors"><b>Which sector leads?</b><span id="atlasLeader"></span><strong>Open Radar</strong></a>
@@ -179,7 +203,7 @@
       <div class="paper-index">
         <nav id="faqTopics" aria-label="FAQ topics">
           <button data-topic="0" aria-pressed="true">All questions<span>17</span></button>
-          <button data-topic="1" aria-pressed="false">Reading bubbles<span>5</span></button>
+          <button data-topic="1" aria-pressed="false">Bubbles and map<span>5</span></button>
           <button data-topic="2" aria-pressed="false">Understanding signals<span>6</span></button>
           <button data-topic="3" aria-pressed="false">Data and sources<span>3</span></button>
           <button data-topic="4" aria-pressed="false">Watchlist and privacy<span>2</span></button>
@@ -191,6 +215,7 @@
             <summary>Where is the Bitcoin bubble?</summary>
             <p>The orange marker shows bitcoin’s return in dollars. It separates assets that outperform bitcoin from those that lag it. Bitcoin belongs to neither group. In the app, select BTC to open its details.</p>
             <button id="faqBtc" hidden></button>
+            <button type="button" data-shot="bubbles" aria-haspopup="dialog"></button>
           </details>
           <details data-section="1">
             <summary>Why can a green bubble lag BTC?</summary>
@@ -198,7 +223,8 @@
           </details>
           <details data-section="1">
             <summary>What do size and colour represent?</summary>
-            <p>In Performance mode, size reflects the magnitude of the move. You can also choose volume or market cap. Signals mode emphasises convergences and divergences. Colour and sign show the direction in USD or BTC.</p>
+            <p>Size reflects the magnitude of the move, trading volume or market cap. Colour shows the direction in USD or BTC. On the map, borders and badges identify signals. In Bubbles, Signals mode highlights convergences and divergences.</p>
+            <button type="button" data-shot="map" aria-haspopup="dialog"></button>
           </details>
           <details data-section="1">
             <summary>Why is a favourite missing?</summary>
@@ -207,18 +233,22 @@
           <details data-section="1">
             <summary>What does Replay show?</summary>
             <p>Replay uses the last available reading from each of the past 24 completed UTC hours. Each reading shows the trailing 24h change at that time. Missing hours stay empty. Live quotes never replace historical ones.</p>
+            <button type="button" data-shot="replay" aria-haspopup="dialog"></button>
           </details>
           <details data-section="2">
             <summary>How does Orbit identify a recovery against bitcoin?</summary>
             <p>A recovery means the asset lagged BTC over the first six days and moved ahead over the last 24 hours. The gap must exceed 0.5% in both directions. Fading is the reverse.</p>
+            <button type="button" data-shot="rotation" aria-haspopup="dialog"></button>
           </details>
           <details data-section="2">
             <summary>How do convergence and divergence differ?</summary>
             <p>A convergence requires at least two readings pointing the same way across rotation, rebound and price versus activity. A divergence may show opposing moves, a thin rally or a gap between price and attention.</p>
+            <button type="button" data-shot="asset" aria-haspopup="dialog"></button>
           </details>
           <details data-section="2">
             <summary>What does Radar measure?</summary>
             <p>Radar ranks seven thematic baskets by their members’ median return against BTC. It compares the same assets over the first six days and the last 24 hours.</p>
+            <button type="button" data-shot="radar" aria-haspopup="dialog"></button>
           </details>
           <details data-section="2">
             <summary>How do price and activity interact?</summary>
@@ -231,6 +261,7 @@
           <details data-section="2">
             <summary>Does an alert mean I should buy?</summary>
             <p>No. It describes an observation. Results track what happened 24 hours and seven days later. Check how many cases were measured, are still pending or lack data.</p>
+            <button type="button" data-shot="journal" aria-haspopup="dialog"></button>
           </details>
           <details data-section="3">
             <summary>Where do the data come from and how often?</summary>
@@ -239,6 +270,7 @@
           <details data-section="3">
             <summary>Does Bluesky measure positive sentiment?</summary>
             <p>It measures attention. Orbit compares distinct authors in the completed hour with the median of 24 valid hours from the previous 30. Criticism can attract attention too. CoinGecko votes and the Alternative.me index remain separate.</p>
+            <button type="button" data-shot="sentiment" aria-haspopup="dialog"></button>
           </details>
           <details data-section="3">
             <summary>How are BTC returns calculated?</summary>
@@ -251,6 +283,7 @@
           <details data-section="4">
             <summary>How can I move my watchlist to a phone?</summary>
             <p>Export your watchlist as JSON on your computer. Transfer the file to your phone, open Orbit and import it. You can merge the list with your current selection or replace it.</p>
+            <button type="button" data-shot="settings" aria-haspopup="dialog"></button>
           </details>
           <details data-section="5">
             <summary>How do I donate and do I have to pay to use Orbit?</summary>
@@ -262,8 +295,20 @@
       <div class="faq-links"><a data-docs="" href="docs/en/">Documentation</a><a href="?view=bubbles">Explore bubbles</a><a href="legal/">Legal &amp; privacy</a></div>
     </section>
   </main>
-  <footer class="app-footer"><a href="?view=faq">FAQ</a><a data-docs="" href="docs/en/">Documentation</a><a href="https://l0g.fr/" rel="noopener">l0g Lab</a><a data-support href="https://l0g.fr/en/support/">Support l0g</a><span>Private by design</span><a href="legal/">Legal &amp; privacy</a><a href="https://github.com/bluetouff/orbit" rel="noopener">Source / MIT</a><span id="connectionStatus" role="status"></span></footer>
+  <footer class="app-footer"><a href="?view=faq">FAQ</a><a data-docs="" href="docs/en/">Documentation</a><a class="l0g-mark" href="https://l0g.fr/" aria-label="l0g.fr">l<span>0</span>g<span aria-hidden="true">_</span></a><a data-support href="https://l0g.fr/en/support/">Support l0g</a><span>Private by design</span><a href="legal/">Legal &amp; privacy</a><a href="https://github.com/bluetouff/orbit" rel="noopener">Source / MIT</a><span id="connectionStatus" role="status"></span></footer>
 </div>
+<dialog id="shotDialog" aria-labelledby="shotTitle" aria-describedby="shotDate">
+  <header class="dialog-heading">
+    <div><h2 id="shotTitle"></h2><p id="shotDate">Orbit screenshot · 29 Dec 2026</p></div>
+    <button type="button" class="icon-button" id="shotMagnify" aria-label="Zoom" aria-pressed="false" aria-controls="shotZoom">
+      <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6"/><path d="M10 7v6"/>
+      </svg>
+    </button>
+    <button class="icon-button" data-close title="Close" aria-label="Close" autofocus><img class="icon" src="icons/x.svg" alt=""></button>
+  </header>
+  <div class="shot-frame"><button type="button" id="shotZoom" aria-pressed="false" aria-label="Zoom"><img alt=""></button></div>
+</dialog>
 <dialog id="manageDialog" aria-labelledby="manageTitle"><div class="dialog-heading"><h2 id="manageTitle">Your assets</h2><button class="icon-button" data-close title="Close" aria-label="Close"><img class="icon" src="icons/x.svg" alt=""></button></div><label class="search-box"><img class="icon" src="icons/search.svg" alt=""><input id="manageSearch" type="search" maxlength="80" placeholder="Find an asset" aria-label="Search assets" autocomplete="off"></label><div class="selection-heading"><span id="manageCount"></span><label class="checkbox-label"><input type="checkbox" id="selectedOnly">Selected only</label></div><div id="manageResults" class="coin-results"></div><button id="moreCoins" class="text-button" hidden>More assets</button><button class="primary" data-close>Done</button></dialog>
 <dialog id="assetDialog" aria-labelledby="assetTitle"><div class="dialog-heading"><div id="assetIdentity"></div><button class="icon-button" data-close title="Close" aria-label="Close"><img class="icon" src="icons/x.svg" alt=""></button></div><div id="assetContent"></div></dialog>
 <dialog id="settingsDialog" aria-labelledby="settingsTitle"><div class="dialog-heading"><h2 id="settingsTitle">Watchlist settings</h2><button class="icon-button" data-close title="Close" aria-label="Close"><img class="icon" src="icons/x.svg" alt=""></button></div><button id="exportBtn" class="setting-command"><img class="icon" src="icons/download.svg" alt=""><span>Export watchlist<small>Assets and display preferences</small></span></button><button id="importBtn" class="setting-command"><img class="icon" src="icons/upload.svg" alt=""><span>Import watchlist<small>From an Orbit2 JSON file</small></span></button><p class="local-note">Your file is read on this device and is never uploaded.</p></dialog>

@@ -80,7 +80,9 @@ async function main(){
       return route.fulfill({json:{snapshot:stamp,coins,indicators,fear_greed,votes,status:{coingecko_markets:{ok:true,policy:'demo-250-v1',fetched_at:stamp},alternative_me:daily,coingecko_votes:daily}}});
     });
     await page.goto(origin+'/web/');await page.waitForFunction(()=>state.snapshot);
-    assert.match(await page.locator('#homeTitle').textContent(),/Qui fait mieux que Bitcoin/);
+    assert.match(await page.locator('#exploreMarket').textContent(),/Lancer Orbit2/);
+    assert.equal(await page.locator('.view-pair [data-shot]').count(),2);
+    assert.equal(await page.locator('footer .l0g-mark').getAttribute('href'),'https://l0g.fr/');
     await page.locator('[data-orbit=bitcoin]').click();
     assert.equal(await page.locator('#assetIdentity h2').innerText(),'Bitcoin');
     await page.keyboard.press('Escape');
@@ -97,6 +99,19 @@ async function main(){
     await page.locator('#bubbleBenchmark').waitFor();
     await page.locator('#homeLink').click();
     const homeBackground=await page.locator('#shell').evaluate(el=>getComputedStyle(el).backgroundColor);
+    const mapPreview=page.locator('.view-pair [data-shot=map]');
+    await mapPreview.click();
+    await page.locator('#shotDialog[open] img[src$="map-fr.webp"]').evaluate(img=>img.decode());
+    await page.locator('#shotMagnify').click();
+    assert.equal(await page.locator('#shotZoom').getAttribute('aria-pressed'),'true');
+    assert.ok(await page.locator('.shot-frame').evaluate(el=>el.scrollWidth>el.clientWidth));
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#shotDialog',{state:'hidden'});
+    assert.ok(await mapPreview.evaluate(el=>document.activeElement===el));
+    await page.locator('[data-explore=map]').click();
+    await page.locator('.tile-hit').first().waitFor();
+    assert.equal(await page.locator('#shell').evaluate(el=>getComputedStyle(el).backgroundColor),homeBackground);
+    await page.locator('#homeLink').click();
     await page.locator('#navFaq').click();await page.locator('#faqSearch').waitFor();
     assert.equal(await page.locator('#shell').evaluate(el=>getComputedStyle(el).backgroundColor),homeBackground);
     for(const [lang,width] of [['en',1440],['fr',320]]){
@@ -104,6 +119,21 @@ async function main(){
       await page.locator('[data-lang='+lang+']').click();
       assert.equal(await page.locator('#faqAnswers details:visible').count(),17);
       assert.match(await page.locator('#faqTitle').innerText(),lang==='fr'?/Comprendre Orbit/:/Understanding Orbit/);
+      assert.ok(await page.locator('.site-nav .launch-app').isVisible());
+      const previews=page.locator('#faqAnswers [data-shot]');
+      assert.equal(await previews.count(),9);
+      for(const preview of await previews.all()){
+        const answer=preview.locator('..');
+        if(!await answer.evaluate(el=>el.open))await answer.locator('summary').click();
+        await preview.scrollIntoViewIfNeeded();
+        const key=await preview.getAttribute('data-shot');
+        await preview.locator('img[src$="/'+key+'-'+lang+'.webp"]').evaluate(img=>img.decode());
+      }
+      await previews.first().click();
+      assert.equal(await page.locator('#shotMagnify').getAttribute('aria-pressed'),'false');
+      await page.locator('#shotZoom').click();
+      assert.equal(await page.locator('#shotMagnify').getAttribute('aria-pressed'),'true');
+      await page.locator('#shotDialog [data-close]').click();
       await page.locator('#faqSearch').fill('BLUESKY');
       assert.equal(await page.locator('#faqAnswers details:visible').count(),1);
       assert.match(await page.locator('#faqAnswers details[open]').innerText(),/Bluesky/);

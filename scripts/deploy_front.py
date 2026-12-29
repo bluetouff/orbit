@@ -31,6 +31,7 @@ ORIGIN = 'https://orbit.l0g.fr'
 LEGACY_PAGES = ('index.html', 'legal/index.html')
 PAGES = (*LEGACY_PAGES, 'docs/index.html', 'docs/en/index.html')
 SHA = re.compile(r'[0-9a-f]{40}')
+SCREENSHOTS = ('bubbles', 'map', 'asset', 'rotation', 'replay', 'radar', 'journal', 'sentiment', 'settings')
 
 
 def digest(body):
@@ -98,6 +99,7 @@ def payload(web, revision):
     if not icons:
         raise ValueError('Missing local icons')
     names += icons
+    names += [f'screens/{view}-{lang}.webp' for view in SCREENSHOTS for lang in ('fr', 'en')]
     assets = {}
     for name in names:
         file = web / name
@@ -316,7 +318,8 @@ def run(args, on_backup=None):
         actual, headers = public(f'/releases/{args.revision}/{name}')
         if actual != expected:
             raise ValueError(f'Asset verification failed before activation: {name}')
-        types = {'.js': ('text/javascript', 'application/javascript'), '.css': ('text/css',), '.svg': ('image/svg+xml',)}
+        types = {'.js': ('text/javascript', 'application/javascript'), '.css': ('text/css',), '.svg': ('image/svg+xml',),
+                 '.webp': ('image/webp',)}
         allowed = types.get(Path(name).suffix)
         if allowed and headers.get('Content-Type', '').split(';')[0] not in allowed:
             raise ValueError(f'Unexpected public content type: {name}')

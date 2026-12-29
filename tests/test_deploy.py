@@ -1,6 +1,7 @@
 import argparse
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 import tempfile
@@ -65,6 +66,18 @@ class DeployTests(unittest.TestCase):
             self.assertIn(f'name="orbit-release" content="{REV}"', text)
             self.assertNotIn('orbit2-experience-1', text)
         self.assertIn('href="legal/"', pages['index.html'].decode())
+
+    def test_bilingual_previews_and_footer_in_release(self):
+        assets, pages = d.payload(d.REPO / 'web', REV)
+        keys = set(re.findall(r'data-shot="([a-z]+)"', pages['index.html'].decode()))
+        self.assertEqual(len(keys), 9)
+        expected = {f'screens/{key}-{lang}.webp' for key in keys for lang in ('fr', 'en')}
+        self.assertEqual(expected, {name for name in assets if name.startswith('screens/')})
+        for name in expected:
+            self.assertEqual(assets[name][:4], b'RIFF', name)
+            self.assertEqual(assets[name][8:12], b'WEBP', name)
+        for name, body in pages.items():
+            self.assertIn(b'class="l0g-mark" href="https://l0g.fr/"', body, name)
 
     def test_missing_icons_remain_blocking_with_localization_asset(self):
         empty_web = self.base / 'empty-web'
