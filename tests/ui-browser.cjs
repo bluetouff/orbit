@@ -112,7 +112,9 @@ async function main(){
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     }
     await page.setViewportSize({width:1440,height:950});
-    await page.locator('#navHome').click();await page.waitForFunction(()=>state.snapshot);
+    await page.locator('#navHome').click();
+    await page.waitForURL(origin+'/web/?view=home');
+    await page.locator('#orbitBrief > a').waitFor();
     assert.ok(await page.locator('#orbitBrief').isVisible());
     assert.ok(await page.locator('#orbitBrief .obs-headlines a').count()>=3);
     await page.locator('#orbitBrief > a').click();
