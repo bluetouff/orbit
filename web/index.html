@@ -13,6 +13,7 @@
 <script src="insights.js?v=orbit2-crypto-1" defer></script>
 <script src="observatory.js?v=orbit2-crypto-1" defer></script>
 <script src="radar.js?v=orbit2-crypto-1" defer></script>
+<script src="bubbles.js?v=orbit2-crypto-1" defer></script>
 <script src="app.js?v=orbit2-crypto-1" defer></script>
 </head>
 <body>
@@ -33,7 +34,7 @@
     <div class="toolbar" id="toolbar">
       <div class="segments" id="viewControl" role="group" aria-label="View"><button data-view="fav" aria-pressed="true">Watchlist <span id="watchCount">0</span></button><button data-view="market" aria-pressed="false">Crypto</button></div>
       <div class="segments periods" id="periodControl" aria-label="Performance period"><button data-tf="1h">1H</button><button data-tf="24h">24H</button><button data-tf="7d">7D</button><button data-tf="30d">30D</button></div>
-      <div class="segments layout-control" role="group" aria-label="Display"><button data-layout="map" aria-pressed="true">Map</button><button data-layout="list" aria-pressed="false">List</button></div>
+      <div class="segments layout-control" role="group" aria-label="Display"><button data-layout="map" aria-pressed="true">Map</button><button data-layout="bubbles" aria-pressed="false">Bubbles</button><button data-layout="list" aria-pressed="false">List</button></div>
       <label class="select-label">Show<select id="filterSelect"><option value="all">All assets</option><option value="anomaly">Anomalies</option><option value="gainers">Gainers</option><option value="losers">Losers</option>
         <optgroup label="Price × activity · 24H" id="patternGroup"><option value="divergence">Price × activity</option><option value="heavyRise">High-activity rally</option><option value="thinRise">Low-activity rally</option><option value="busyFlat">High activity, flat price</option><option value="heavyFall">High-activity decline</option></optgroup>
         <optgroup label="BTC rotations · 7D" id="rotationGroup"><option value="leading">Persistent strength</option><option value="recovering">Recovery</option><option value="fading">Losing ground</option><option value="lagging">Persistent weakness</option><option value="neutral">Near parity</option></optgroup>
@@ -57,7 +58,7 @@
       <button id="finishWelcome" class="primary" disabled>Open watchlist <img class="icon" src="icons/arrow-right.svg" alt=""></button>
       <p class="local-note">On this device only. No account.</p>
     </section>
-    <section class="map-section" aria-label="Asset performance heatmap">
+    <section class="map-section" aria-label="Asset performance">
       <section id="orbitBrief" aria-label="Briefing" hidden></section>
       <div class="map-heading"><div><h2 id="mapTitle">Watchlist</h2><span id="mapSummary"></span></div><span id="marketAge" class="source-age">Waiting for data</span></div>
       <div class="insight-strip">
@@ -68,7 +69,17 @@
       <div class="list-tools" id="listTools" hidden><label class="search-box"><img class="icon" src="icons/search.svg" alt=""><input id="assetSearch" type="search" maxlength="80" placeholder="Search this selection" aria-label="Search this selection" autocomplete="off" spellcheck="false"></label><label class="select-label">Sort<select id="sortSelect"><option value="rank">Market rank</option><option value="name">Name</option><option value="performance">Performance</option><option value="market_cap">Market cap</option><option value="total_volume">Volume</option><option value="signals">Signals</option></select></label></div>
       <div id="assetList" class="asset-list" hidden><table><caption class="sr-only">Assets in this selection</caption><thead><tr><th scope="col">Asset</th><th scope="col" class="list-price">Price</th><th scope="col" id="returnColumn">24H</th><th scope="col" class="list-cap">Market cap</th><th scope="col" class="list-volume">24H volume</th><th scope="col">Signals</th></tr></thead><tbody id="assetRows"></tbody></table><p id="listEmpty" class="empty-description" role="status" hidden>No matching assets</p></div>
       <p id="filterNotice" class="filter-notice" role="status" hidden></p>
-      <div id="stage">
+      <div id="bubbleView" hidden>
+        <div class="bubble-tools">
+          <button type="button" id="bubbleBenchmark"></button>
+          <button type="button" id="bubbleFocus" aria-pressed="false" hidden></button>
+          <div class="bubble-key" id="bubbleKey"></div>
+        </div>
+        <div id="bubbleFields"></div>
+        <div id="bubbleOthers" hidden></div>
+        <div id="bubbleTip" role="tooltip" hidden></div>
+      </div>
+      <div id="stage" role="group" aria-label="Asset performance heatmap">
         <canvas id="map" aria-hidden="true"></canvas>
         <div id="tileButtons" class="tile-buttons" aria-label="Assets"></div>
         <div id="mapMessage" class="map-message" role="status"><img src="orbit.svg" width="66" height="66" alt=""><h3 id="mapMessageTitle">Loading market data</h3><p id="mapMessageBody"></p><button id="resetFilter" class="secondary" hidden>Show all assets</button></div>

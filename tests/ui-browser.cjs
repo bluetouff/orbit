@@ -30,6 +30,7 @@ async function main(){
       const stamp=new Date(Date.now()-(stale?3600000:0)).toISOString();
       const coins=Array.from({length:120},(_,i)=>({id:i===0?'bitcoin':i===1?'tether':'test-'+i,symbol:i===0?'btc':i===1?'usdt':'t'+i,name:i===0?'Bitcoin':i===1?'Tether':'Test '+i,has_logo:false,current_price:i+1,market_cap:(121-i)*1000,market_cap_rank:i+1,total_volume:i===2?1000000:i+1,last_updated:stamp,...Object.fromEntries(Object.values(C.TF).map(k=>[k,i===2?30:i%7-3]))}));
       coins[2][C.TF['7d']]=-10;
+      coins[5][C.TF['1h']]=.003;
       coins[3][C.TF['24h']]=-5;
       coins[3][C.TF['7d']]=-12;
       const sample={days:90,activityDays:90,vol7:2,vol30:2.5,drawdown30:-10,rank90:96,corr30:.8,beta30:1.2,
@@ -107,6 +108,67 @@ async function main(){
     await page.locator('#assetDialog[open]').waitFor();await page.keyboard.press('Escape');
     await page.waitForFunction(()=>document.activeElement.dataset.tile==='tether',null,{timeout:2000});
     assert.equal(await page.evaluate(()=>document.activeElement.dataset.tile),'tether');
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await page.locator('[data-layout="bubbles"]').click();
+    await page.locator('.orbit-bubble').first().waitFor();
+    assert.equal(await page.locator('#stage').isHidden(),true);
+    assert.equal(await page.locator('[data-bubble]').count(),99);
+    assert.equal(await page.locator('[data-bubble="bitcoin"]').count(),0);
+    assert.equal(await page.locator('#bubbleOthers [data-bubble="test-7"][data-side=level]').count(),1);
+    assert.match(await page.locator('#bubbleFocus').textContent(),/En baisse en USD, devant le BTC/);
+    await page.locator('#bubbleFocus').click();
+    const isolated=await page.locator('.orbit-bubble').count();
+    assert.ok(isolated>0&&isolated<99);
+    assert.equal(await page.locator('.orbit-bubble[data-tone=down][data-side=ahead]').count(),isolated);
+    await page.locator('#bubbleFocus').click();
+    assert.equal(await page.locator('[data-bubble="test-2"][data-reversal=confirmed][data-signal-ring=pattern]').count(),1);
+    await page.locator('[data-isolate=failed]').click();
+    assert.equal(await page.locator('.orbit-bubble').count(),1);
+    assert.equal(await page.locator('.orbit-bubble[data-reversal=failed]').getAttribute('data-bubble'),'test-3');
+    await page.locator('[data-isolate=confirmed]').click();
+    await page.locator('.orbit-bubble').focus();
+    assert.match(await page.locator('#bubbleTip').innerText(),/34,0% BTC.*Rebond confirmé/);
+    await page.keyboard.press('Enter');await page.locator('#assetDialog[open]').waitFor();
+    assert.equal(await page.locator('#assetIdentity h2').innerText(),'Test 2');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(()=>document.activeElement.dataset.bubble==='test-2');
+    await page.locator('[data-isolate=confirmed]').click();
+    await page.locator('[data-base=BTC]').click();
+    assert.equal(await page.locator('[data-bubble=tether]').getAttribute('data-tone'),'up');
+    await page.locator('[data-tf="7d"]').click();
+    assert.equal(await page.locator('[data-reversal],[data-signal-ring=pattern]').count(),0);
+    await page.locator('[data-base=USD]').click();await page.locator('[data-tf="1h"]').click();
+    assert.equal(await page.locator('[data-bubble="test-5"] .bubble-return').textContent(),'+0,003%');
+    await page.locator('[data-tf="24h"]').click();
+    await page.locator('#sizeSelect').selectOption('market_cap');
+    await page.locator('#sizeSelect').selectOption('total_volume');
+    assert.match(await page.locator('[data-bubble="test-2"]').getAttribute('aria-label'),/Volume/);
+    await page.locator('#sizeSelect').selectOption('perf');
+    await page.locator('[data-lang=en]').click();
+    assert.match(await page.locator('#bubbleFocus').textContent(),/Down in USD, ahead of BTC/);
+    await page.locator('[data-lang=fr]').click();
+    for(const width of [320,390,820,1280,1440]){
+      await page.setViewportSize({width,height:width===1440?950:720});
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))));
+      assert.ok(await page.evaluate(()=>{
+        const rect=selector=>document.querySelector(selector).getBoundingClientRect();
+        return document.documentElement.scrollWidth<=innerWidth&&rect('#bubbleView').bottom<=rect('.map-footer').top+1&&
+          rect('#orbitBrief').bottom<=rect('.map-section').bottom+1&&
+          [...document.querySelectorAll('.orbit-bubble')].every(b=>{
+            const r=b.getBoundingClientRect(),box=b.parentElement.getBoundingClientRect();
+            return r.width>0&&r.left>=box.left-1&&r.right<=box.right+1&&r.top>=box.top-1&&r.bottom<=box.bottom+1;
+          });
+      }),'bubble layout '+width);
+    }
+    await page.locator('.orbit-bubble[tabindex="0"]').focus();await page.keyboard.press('ArrowRight');
+    assert.equal(await page.locator('.orbit-bubble[tabindex="0"]:focus').count(),1);
+    await page.reload();await page.locator('.orbit-bubble').first().waitFor();
+    assert.equal(await page.locator('.orbit-bubble').count(),1);
+    await page.locator('[data-view=market]').click();
+    await page.locator('#filterSelect').selectOption('heavyRise');
+    assert.equal(await page.locator('.orbit-bubble').count(),1);
+    await page.locator('#filterSelect').selectOption('all');
+    await page.emulateMedia({reducedMotion:'no-preference'});
     await page.locator('[data-layout="list"]').click();assert.equal(await page.locator('#assetRows tr').count(),100);
     await page.locator('#assetSearch').fill('Bitcoin');assert.equal(await page.locator('#assetRows tr').count(),1);
     await page.locator('[data-list-asset="bitcoin"]').click();await page.keyboard.press('Escape');
@@ -341,14 +403,26 @@ async function main(){
     assert.equal(await page.locator('#orbitBrief').isVisible(),false);
     assert.equal(await page.locator('.signal-rotations').count(),0);
     assert.match(await page.locator('#assetRows').textContent(),/Unavailable/);
+    await page.locator('[data-layout=bubbles]').click();
+    await page.locator('.orbit-bubble[data-tone=missing]').first().waitFor();
+    assert.equal(await page.locator('.orbit-bubble:not([data-side=unknown]),[data-reversal],[data-signal-ring]').count(),0);
+    assert.ok(await page.locator('#bubbleFocus').isHidden());
+    await page.locator('[data-layout=list]').click();
     await page.locator('[data-insight="journal"]').click();
     assert.match(await page.locator('#insightContent').innerText(),/tracking unavailable/);await page.keyboard.press('Escape');
     await page.locator('[data-insight="radar"]').click();
     assert.match(await page.locator('#insightContent').innerText(),/Radar data unavailable/);
     await page.keyboard.press('Escape');
     stale=false;await page.evaluate(()=>refresh());assert.equal(await page.evaluate(()=>state.analysis.current),true);
+    await page.goto(origin+'/web/?view=bubbles');
+    await page.locator('.orbit-bubble').first().waitFor();
+    assert.equal(await page.evaluate(()=>state.view),'market');
+    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('orbit.settings.v2')).layout),'list');
+    await page.locator('[data-layout=map]').click();
+    await page.locator('.tile-hit').first().waitFor();
+    assert.equal(new URL(page.url()).search,'');
     assert.deepEqual(await context.cookies(),[]);assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-    console.log('PASS: browser FR/EN, 320/390/768/1440, list/search/sort, reference, filter, keyboard, import/export, persistence, outage and recovery, no third-party calls.');
+    console.log('PASS: browser FR/EN, 320/390/768/1440, bubbles/BTC/Radar, list/search/sort, reference, filter, keyboard, import/export, persistence, outage and recovery, no third-party calls.');
   }catch(error){if(page)await page.screenshot({path:path.join(screenshots,'failure.png'),fullPage:true});throw error;}
   finally{if(browser)await browser.close();server.kill();await fs.rm(tmp,{recursive:true,force:true});}
 }

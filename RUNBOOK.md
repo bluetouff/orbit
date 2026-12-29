@@ -21,7 +21,7 @@ CoinGecko CDN.
         ^   ^
         |   | Alias /logos  (read-only, long cache)
         | Alias /data.json (read-only, 20 s cache + stale)
-  Apache 443 --> /var/www/html/orbit/{index.html,app.css,i18n.js,core.js,insights.js,radar.js,observatory.js,app.js,icons/}
+  Apache 443 --> /var/www/html/orbit/{index.html,app.css,i18n.js,core.js,insights.js,radar.js,observatory.js,bubbles.js,app.js,icons/}
 ```
 
 Repository layout: `web/` (static front), `deploy/` (service, timer, vhost),
@@ -59,6 +59,7 @@ sudo install -o root -g root -m 0644 web/core.js    /var/www/html/orbit/core.js
 sudo install -o root -g root -m 0644 web/insights.js /var/www/html/orbit/insights.js
 sudo install -o root -g root -m 0644 web/radar.js    /var/www/html/orbit/radar.js
 sudo install -o root -g root -m 0644 web/observatory.js    /var/www/html/orbit/observatory.js
+sudo install -o root -g root -m 0644 web/bubbles.js    /var/www/html/orbit/bubbles.js
 sudo install -o root -g root -m 0644 web/i18n.js    /var/www/html/orbit/i18n.js
 sudo install -o root -g root -m 0644 web/app.js     /var/www/html/orbit/app.js
 sudo install -d -m 755 /var/www/html/orbit/icons

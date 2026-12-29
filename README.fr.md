@@ -11,9 +11,10 @@ Favoris et carte de marché crypto, par l0g Lab. Logiciel sous [licence MIT](LIC
 - Pour les cryptos : variations sur 1H, 24H, 7D et 30D ; taille des tuiles selon la performance, la capitalisation ou le volume.
 - Fiches de marché, dates des sources et états explicites lorsque les données sont anciennes ou indisponibles.
 - Interface FR/EN, navigation au clavier, import et export JSON locaux.
+- La vue Bulles sépare les actifs selon leur performance face au BTC. Un clic isole les hausses moins fortes ou les baisses plus modérées que celles du bitcoin. Sur 24 h, le Radar distingue les rebonds confirmés et les faux départs. Le lien `?view=bubbles` ouvre le marché directement.
 - Vue liste avec recherche, tri et chiffres lisibles sur mobile ; symboles dans les tuiles assez grandes.
 - Référence statistique filtrée optionnelle, exclusions partielles sourcées et datées, comparaison des nombres de signaux.
-- Performance en USD ou face au BTC sur la carte et la liste. Les compteurs excluent le BTC et exigent des cotations synchronisées.
+- Performance en USD ou face au BTC sur la carte, les bulles et la liste. Les compteurs excluent le BTC et exigent des cotations synchronisées.
 - Rotations sur deux périodes successives de six jours et 24 heures. Zone neutre de ±0,5 % et quatre configurations prix et activité sur 24 h.
 - Classement du ratio volume sur capitalisation sur 90 jours, volatilité quotidienne sur 7 et 30 jours et détection des sorties de faible volatilité.
 - Les favoris montrent la variation, le recul depuis le plus haut et l’amplitude sur 24 h dès que les cours sont disponibles. Sur 30 ou 90 jours, le risque comprend bêta, corrélation au BTC, repli maximal et résistance les jours de baisse. Le navigateur sélectionne les paires de favoris.
@@ -80,6 +81,7 @@ node --check web/core.js
 node --check web/insights.js
 node --check web/radar.js
 node --check web/observatory.js
+node --check web/bubbles.js
 node --check web/app.js
 node --check web/i18n.js
 node --test tests/*.test.cjs

@@ -1,6 +1,12 @@
 'use strict';
 (function(root){
   const fr={
+    'Behind BTC':'Derrière le BTC','Level with BTC':'À égalité avec le BTC','No BTC comparison':'Sans comparaison BTC',
+    'Up in USD, behind BTC':'En hausse en USD, derrière le BTC',
+    'Down in USD, ahead of BTC':'En baisse en USD, devant le BTC',
+    'Show only these assets':'Isoler ces actifs','Show the full selection':'Revoir la sélection',
+    'Anomaly':'Anomalie',
+    'Bitcoin benchmark':'Référence Bitcoin',
     'No matching window closed yet · {periods}':'Aucune période comparable terminée · {periods}',
     'Monitoring at +24H and +7D. No completed window yet.':'Suivi à +24 h et +7 j en cours. Aucune période terminée.',
     'Research is still tracking {n} earlier windows. First due {date}. This method only counts new detections.':'Research suit encore {n} périodes ouvertes avant l’activation. Première échéance le {date}. Seules les nouvelles détections entrent dans ce bilan.',
@@ -228,7 +234,7 @@
     'New episodes across the full market excluding BTC are followed for 24 hours and seven days. The first synchronized sample up to ten minutes after the target is used. Missing outcomes are counted separately. The comparison uses the other assets present at entry with valid exit prices. Episodes can overlap.':'Chaque nouvel épisode du marché complet hors BTC est suivi à 24 heures et à sept jours. Le premier relevé synchronisé dans les dix minutes suivant l’échéance est retenu. Les résultats manquants sont comptés séparément. La comparaison porte sur les autres actifs présents au départ dont le prix final est disponible. Les épisodes peuvent se chevaucher.',
     'CoinGecko supplies market data. The Alternative.me Bitcoin index, community votes and FRED provide context. Outliers and the choice of reference affect these comparisons. Past results do not predict future returns.':'CoinGecko fournit les données de marché. L’indice Bitcoin d’Alternative.me, les votes et les données de la Fed apportent un éclairage complémentaire. Les valeurs extrêmes et le choix de la référence influencent les comparaisons. Les résultats passés ne prédisent pas les rendements futurs.',
     'The server tracks market signals without visitor identifiers. Your watchlist, display preferences and language stay in this browser.':'Le serveur suit les signaux de marché sans identifiant de visiteur. Vos favoris, préférences et langue restent dans ce navigateur.',
-    'Display':'Affichage','Map':'Carte','List':'Liste','Sort':'Trier','Market rank':'Rang de marché','Name':'Nom','Asset':'Actif','Price':'Prix',
+    'Display':'Affichage','Map':'Carte','Bubbles':'Bulles','List':'Liste','Sort':'Trier','Market rank':'Rang de marché','Name':'Nom','Asset':'Actif','Price':'Prix',
     'Search this selection':'Rechercher dans cette sélection','Assets in this selection':'Actifs de cette sélection',
     'None':'Aucun','Excluded':'Exclu','{n} signals':'{n} signaux','Price {price} · Cap {cap} · Vol {volume}':'Prix {price} · Cap. {cap} · Vol. {volume}',
     'Reference':'Référence','Screened reference':'Référence filtrée','Reference composition':'Composition de la référence',
@@ -281,7 +287,7 @@
     'Divergences':'Divergences','Anomalies':'Anomalies','Gainers':'Hausses','Losers':'Baisses','Size':'Taille','Performance':'Performance','Market cap':'Capitalisation','Volume':'Volume',
     'Signals':'Signaux','Your market. Your selection.':'Votre marché. Votre sélection.','Your watchlist':'Vos favoris','Import watchlist':'Importer des favoris',
     'Find an asset':'Rechercher un actif','Open watchlist':'Ouvrir les favoris','On this device only. No account.':'Sur cet appareil uniquement. Sans compte.',
-    'Asset performance heatmap':'Carte des performances des actifs','Waiting for data':'En attente de données','Assets':'Actifs','Loading market data':'Chargement des données de marché',
+    'Asset performance heatmap':'Carte des performances des actifs','Asset performance':'Performance des actifs','Waiting for data':'En attente de données','Assets':'Actifs','Loading market data':'Chargement des données de marché',
     'Show all assets':'Afficher tous les actifs','24-hour performance':'Performance sur 24 heures','Down':'Baisse','Up':'Hausse','In your watchlist':'Dans vos favoris','In the top 100':'Dans le top 100',
     'Hide signals':'Masquer les signaux','Data sources':'Sources de données','How signals are calculated':'Méthode de calcul des signaux',
     'Private by design':'Vie privée préservée','Legal & privacy':'Mentions légales et vie privée','Source / MIT':'Code / MIT','Your assets':'Vos actifs','Close':'Fermer',

@@ -29,6 +29,7 @@ web/
   app.css                    styles
   core.js                    normalization, source freshness, signal math, import and layout
   observatory.js             signal reliability, local alerts and briefing
+  bubbles.js                 BTC-relative bubble layout and signal filters
   radar.js                   Radar views, archive links and local visit comparison
   app.js                     UI (reads ./data.json + ./logos/, 30-45 s refresh)
   icons/                     locally vendored Lucide icons and upstream license
@@ -148,7 +149,7 @@ adds that context without changing the crypto collection or price timestamps.
   use z-scores above 2 for `log10(1 + 1000 * 24h volume / market cap)`.
   The 24H patterns combine return direction, magnitude and turnover. The signed
   score gap remains available for context. See the [method](web/docs/en/index.html#docs-method).
-- Switch map and list performance between USD and BTC. Breadth excludes BTC
+- Switch map, bubble and list performance between USD and BTC. Breadth excludes BTC
   and uses a common synchronized universe before display filters. A rotation
   compares disjoint BTC-relative periods (first six days and final 24 hours)
   with a ±0.5% neutral band on either interval.
@@ -282,6 +283,7 @@ node --check web/core.js
 node --check web/insights.js
 node --check web/radar.js
 node --check web/observatory.js
+node --check web/bubbles.js
 node --check web/app.js
 node --check web/i18n.js
 ```
@@ -359,10 +361,14 @@ collection and at least 90% of the returned prices dated within 10 minutes,
 including Bitcoin, with at least 20 assets. Each older or undated price remains
 unavailable in the interface even when that coverage check passes.
 
-## List view and optional statistical reference
+## Bubbles, list and statistical reference
 
-Map/List preserves the current watchlist, horizon and filter. List search is
-local to the displayed selection; sorting is explicit, unavailable values sort
+Bubbles groups the selection by relative performance against bitcoin. The blue
+counter isolates gains that lag BTC or losses that beat BTC. The 24H view also
+marks confirmed rebounds and false starts from Radar. Open the market directly
+with `?view=bubbles`. All three layouts preserve the watchlist, horizon and filter.
+
+List search is local to the displayed selection. Unavailable values sort
 last, and mobile rows retain price, cap and volume. Divergence filtering is
 disabled outside 24H and resets to all assets when the horizon changes.
 

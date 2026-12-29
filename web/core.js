@@ -382,7 +382,7 @@
     if(['perf','market_cap','total_volume'].includes(value.metric)) s.metric=value.metric;
     if(typeof value.filter==='string'&&(['all','divergence','anomaly','gainers','losers'].includes(value.filter)||Object.hasOwn(ROTATIONS,value.filter)||Object.hasOwn(PATTERNS,value.filter)))s.filter=value.filter;
     if(typeof value.signalsOpen==='boolean') s.signalsOpen=value.signalsOpen;
-    if(['map','list'].includes(value.layout)) s.layout=value.layout;
+    if(['map','bubbles','list'].includes(value.layout)) s.layout=value.layout;
     if(['rank','name','performance','market_cap','total_volume','signals'].includes(value.sort)) s.sort=value.sort;
     if(['all','screened'].includes(value.reference)) s.reference=value.reference;
     if(s.tf!=='24h'&&(s.filter==='divergence'||Object.hasOwn(PATTERNS,s.filter))) s.filter='all';

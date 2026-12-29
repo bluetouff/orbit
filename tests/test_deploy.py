@@ -42,6 +42,8 @@ class DeployTests(unittest.TestCase):
         assets, pages = d.payload(d.REPO / 'web', REV)
         self.assertIn('core.js', assets)
         self.assertIn('i18n.js', assets)
+        self.assertIn('bubbles.js', assets)
+        self.assertIn(f'/releases/{REV}/bubbles.js', pages['index.html'].decode())
         self.assertIn('observatory.js', assets)
         self.assertIn(f'/releases/{REV}/observatory.js', pages['index.html'].decode())
         self.assertIn('radar.js', assets)
