@@ -11,10 +11,10 @@ async function main(){
     const context=await browser.newContext({locale:'fr-FR',viewport:{width:1440,height:950}}),page=await context.newPage(),errors=[],external=[];
     page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
     page.on('request',r=>{if(new URL(r.url()).origin!==origin)external.push(r.url());});
-    await page.goto(origin+'/web/');await page.waitForFunction(()=>state.snapshot&&[...logos.values()].filter(l=>l.ok).length>=6);
+    await page.goto(origin+'/web/');await page.waitForFunction(()=>state.snapshot);
     assert.equal(await page.locator('html').getAttribute('lang'),'fr');
     assert.match(await page.locator('#buildWatchlist').textContent(),/Choisir mes actifs/);
-    assert.match(await page.locator('.home-copy').textContent(),/Vos actifs/);
+    assert.match(await page.locator('.home-copy').textContent(),/Repérez les cryptos/);
     assert.match(await page.locator('#mapSummary').textContent(),/^6 actifs/);
     assert.doesNotMatch(await page.locator('#mapSummary').textContent(),/indisponibles/);
     assert.equal(await page.locator('.support-link').getAttribute('href'),'https://l0g.fr/soutenir/');
@@ -29,10 +29,13 @@ async function main(){
         await page.screenshot({path:path.join(screenshots,`home-${lang}-${width}.png`)});
       }
     }
-    await page.locator('#homeFaq summary').first().click();
+    await page.locator('#navFaq').click();
+    await page.locator('#faqSearch').fill('achats nets');
     assert.match(await page.locator('#homeFaq details[open]').textContent(),/achats nets/);
+    await page.locator('#navHome').click();
     await page.locator('#buildWatchlist').click();await page.locator('#welcomeSearch').fill('Bitcoin');
     await page.getByRole('button',{name:'Ajouter Bitcoin',exact:true}).click();await page.locator('#finishWelcome').click();
+    await page.locator('[data-layout=map]').click();await page.locator('#signalsToggle').click();
     await page.reload();await page.waitForSelector('.tile-hit');
     assert.equal(await page.locator('html').getAttribute('lang'),'fr');assert.equal(await page.locator('#homeIntro').isVisible(),false);
     await page.locator('#homeLink').click();assert.equal(await page.locator('#homeIntro').isVisible(),true);assert.equal(await page.locator('#watchCount').textContent(),'1');

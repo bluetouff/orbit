@@ -386,6 +386,14 @@ const OrbitBubbles=(()=>{
   }
   function install(){
     installReplay();
+    $('bubbleBenchmark').addEventListener('click',()=>{
+      if(mode!=='replay'){openAsset('bitcoin');return;}
+      const record=slots[index]?.record;
+      if(!record)return;
+      stopReplay();
+      const quote=record.frame.bubbles.find(row=>row[0]==='bitcoin');
+      $('bubbleReadout').textContent=[t('Archive'),'BTC',date(quote[3]),'24H',percent(record.benchmark)+' USD'].join(' · ');
+    });
     reduce=matchMedia('(prefers-reduced-motion: reduce)');
     reduce.addEventListener('change',()=>{explicitPlay=false;motion();});
     $('bubbleMotion').addEventListener('click',()=>{
@@ -420,14 +428,16 @@ const OrbitBubbles=(()=>{
   }
   function position(){
     if(!fields.length)return;
-    if(fields.length===2&&getComputedStyle($('bubbleFields')).flexDirection==='row'){
+    // Desktop keeps BTC on the centre line. Stacked lanes share the
+    // available height according to the space their circles need.
+    if(fields.length===2&&getComputedStyle($('bubbleFields')).flexDirection==='column'){
       const [a,b]=fields;
-      const width=a.box.clientWidth+b.box.clientWidth;
-      const height=Math.min(a.box.clientHeight,b.box.clientHeight);
+      const height=a.box.clientHeight+b.box.clientHeight;
+      const width=Math.min(a.box.clientWidth,b.box.clientWidth);
       if(!width||!height)return;
-      const share=laneShare(width,height,a.weights,b.weights);
-      a.box.parentElement.style.setProperty('--lane-share',share);
-      b.box.parentElement.style.setProperty('--lane-share',1-share);
+      const share=laneShare(height,width,a.weights,b.weights);
+      a.box.parentElement.style.setProperty('--lane-weight',share);
+      b.box.parentElement.style.setProperty('--lane-weight',1-share);
     }
     const sizes=fields.map(f=>({w:f.box.clientWidth,h:f.box.clientHeight,weights:f.weights,seeds:f.seeds}));
     if(sizes.every(({w,h},i)=>w===fields[i].w&&h===fields[i].h))return;
@@ -587,12 +597,19 @@ const OrbitBubbles=(()=>{
     const seeds=items.map(x=>previous.get(x.coin.id));
     fields.push({box,buttons,weights,seeds});
   }
+  function resetLanes(){
+    fields=[];
+    const areas=$('bubbleFields');
+    areas.querySelectorAll('.bubble-lane,.bubble-empty').forEach(node=>node.remove());
+    areas.classList.remove('single','solo');
+    $('bubbleOthers').replaceChildren();hide();
+  }
   function render(coins){
     const root=$('bubbleView');
     root.hidden=!coins.length;
     if(!coins.length){
       liveItems.clear();stopReplay();mode='market';root.dataset.mode=mode;slots=[];previousStamp=null;
-      fields=[];$('bubbleFields').replaceChildren();$('bubbleOthers').replaceChildren();hide();
+      resetLanes();
       signature=scope='';isolated='';hovered=null;motion();return;
     }
     const research=state.error?null:historical()?.research;
@@ -651,14 +668,19 @@ const OrbitBubbles=(()=>{
     scope=key;lastFilter=isolated;signature=next;
     const active=document.activeElement?.dataset.bubble,selected=document.activeElement?.dataset.isolate;
     const ref=$('bubbleBenchmark');
-    ref.hidden=replay||!bitcoin;
-    if(!ref.hidden){
-      ref.replaceChildren(coinImage(bitcoin),el('b','','BTC',false),el('span','',percent(benchmark)+' USD',false));
+    ref.parentElement.hidden=replay&&!record;
+    ref.disabled=replay?!record:!bitcoin;
+    if(!ref.parentElement.hidden){
+      const label=Number.isFinite(benchmark)?percent(benchmark)+' USD':t('Unavailable');
+      const period=replay?'24H':tf.toUpperCase();
+      const symbol=!replay&&bitcoin?.has_logo?coinImage(bitcoin):el('span','btc-token','₿',false);
+      ref.replaceChildren(symbol,el('small','','Reference'),el('b','','BTC',false),
+        el('strong','',label,false),el('small','',period,false));
       const hint=btcSocial?'Bluesky · '+socialLabel(btcSocial):'';
-      ref.title=hint;
+      ref.title=replay?date(record.frame.at):hint||t('Bitcoin benchmark');
       ref.classList.toggle('has-attention',!!btcSocial);
-      if(btcSocial)ref.append(el('span','',C.SOCIAL[btcSocial.kind]));
-      ref.setAttribute('aria-label',t('Bitcoin benchmark')+' · '+percent(benchmark)+' USD'+(hint?' · '+hint:''));
+      if(btcSocial)ref.append(el('span','btc-social',C.SOCIAL[btcSocial.kind]));
+      ref.setAttribute('aria-label',[t('Bitcoin benchmark'),period,label,replay?ref.title:hint].filter(Boolean).join(' · '));
     }
     const focus=$('bubbleFocus');
     const n=choices.opposite.length;
@@ -690,22 +712,24 @@ const OrbitBubbles=(()=>{
     const filtered=choices[isolated]||pool,other=$('bubbleOthers'),areas=$('bubbleFields');
     const ranked=filtered.filter(x=>x.side==='ahead'||x.side==='behind');
     const others=filtered.filter(x=>x.coin.id!=='bitcoin');
-    const shown=ranked.length?ranked:others.length?others:filtered;
+    const shown=ranked.length?ranked:others;
     root.style.setProperty('--bubble-count',shown.length);
     const scale=weights(shown.map(x=>x.metric),replay?'perf':metric);
     shown.forEach((item,i)=>item.weight=mode==='signals'?(item.aligned||item.split?1:.5)*(.75+.25*scale[i]):scale[i]);
-    fields=[];areas.replaceChildren();other.replaceChildren();hide();
+    resetLanes();
     const readout=$('bubbleReadout');
     readout.hidden=!replay&&mode!=='signals';
     if(mode==='signals')readout.textContent=t('Signals only · larger bubbles show convergences and divergences.');
     if(!shown.length){
-      areas.append(el('p','bubble-empty',replay?'No observation for this hour.':'No active signal in this selection.'));
+      areas.classList.add('solo');
+      if(!filtered.length)areas.append(el('p','bubble-empty',replay?'No observation for this hour.':'No active signal in this selection.'));
       other.hidden=true;motion();return;
     }
     for(const side of ranked.length?['behind','ahead']:['level','unknown']){
       const items=shown.filter(x=>x.side===side);
       if(items.length)group(titles[side],items,previous);
     }
+    areas.classList.toggle('single',fields.length===1);
     if(ranked.length)for(const side of ['level','unknown']){
       const items=others.filter(x=>x.side===side);
       if(items.length)other.append(el('span','',titles[side]),...items.map(x=>makeButton(x,true)));

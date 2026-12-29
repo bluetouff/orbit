@@ -27,7 +27,7 @@ const origin=process.env.ORBIT_PREVIEW_URL||'http://127.0.0.1:8767';
     for(const lang of ['fr','en']){
       await page.locator(`[data-lang="${lang}"]`).click();
       assert.match(await page.locator('#methodDialog .prose p').first().textContent(),lang==='fr'?/Les actifs crypto/:/Crypto assets/);
-      assert.match(await page.locator('#homeFaq details').nth(1).textContent(),lang==='fr'?/La référence inclut les actifs crypto/:/reference includes crypto assets/);
+      assert.match(await page.locator('#homeFaq details').filter({hasText:/reference includes crypto assets|La référence inclut les actifs crypto/}).textContent(),lang==='fr'?/La référence inclut les actifs crypto/:/reference includes crypto assets/);
       for(const width of [1440,390,320]){
         await page.setViewportSize({width,height:844});
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);

@@ -26,7 +26,8 @@ web/
   docs/index.html            French user guide (static, no JavaScript required)
   docs/en/index.html         English user guide
   orbit.svg                  local favicon + brand mark
-  app.css                    styles
+  app.css                    application styles
+  landing.js, landing.css    home and searchable FAQ
   core.js                    normalization, source freshness, signal math, import and layout
   observatory.js             signal reliability, local alerts and briefing
   bubbles.js                 BTC-relative bubble layout and signal filters
@@ -120,7 +121,7 @@ adds that context without changing the crypto collection or price timestamps.
 - New visitors see the home introduction, a real-data market preview, FAQ and
   visible l0g/support links. Preview coins are not added to favorites. Existing
   watchlists open directly; the Orbit logo returns home without clearing them.
-  `?view=home` opens that home explicitly. Favorites retain the `orbit.favs.v1`
+  `?view=home` opens that home explicitly. `?view=faq` opens the searchable help page. Favorites retain the `orbit.favs.v1`
   key and are capped at 50.
 - French and English cover the app, FAQ, methodology and legal page. The browser
   language is used initially; explicit choices use `orbit.locale.v1` locally.
@@ -365,7 +366,7 @@ unavailable in the interface even when that coverage check passes.
 
 ## Bubbles, list and statistical reference
 
-Bubbles groups the selection by relative performance against bitcoin. The blue
+The Analysis menu opens all six analytical tools. Bubbles centres bitcoin between the two groups and keeps its return in USD. Selecting it during replay reads only the archived observation. The blue
 counter isolates gains that lag BTC or losses that beat BTC. The 24H view also
 marks confirmed rebounds and false starts from Radar. Open the market directly
 with `?view=bubbles`. All three layouts preserve the watchlist, horizon and filter.

@@ -3,12 +3,18 @@
 const insight={view:'rotation',risk:30,journal:1,pair:null,research:24,scope:'all'};
 const insightLabels={radar:'Orbit Radar',rotation:'BTC rotations · 7D',risk:'Watchlist risk',journal:'Signal results',sentiment:'Market sentiment',research:'Orbit Research'};
 
+function showAnalysis(view){
+  insight.view=view;
+  if(view==='radar')history.replaceState(null,'','#radar');
+  renderInsight();openDialog('insightDialog');$('insightDialog').scrollTop=0;
+}
 function wireInsights(){
+  $('analysisOpen').addEventListener('click',()=>openDialog('analysisMenu'));
   document.querySelectorAll('[data-base]').forEach(b=>b.addEventListener('click',()=>changeSetting('base',b.dataset.base)));
   document.querySelectorAll('[data-insight]').forEach(b=>b.addEventListener('click',()=>{
-    insight.view=b.dataset.insight;
-    if(insight.view==='radar')history.replaceState(null,'','#radar');
-    renderInsight();openDialog('insightDialog');$('insightDialog').scrollTop=0;
+    $('analysisMenu').close();
+    $('analysisOpen').focus();
+    showAnalysis(b.dataset.insight);
   }));
   function researchLink(){
     if(OrbitRadar.route(location.hash))insight.view='radar';

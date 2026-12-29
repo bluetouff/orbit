@@ -6,6 +6,8 @@ Favoris et carte de marché crypto, par l0g Lab. Logiciel sous [licence MIT](LIC
 
 ## Utilisation
 
+L’[accueil](https://orbit.l0g.fr/?view=home) présente le marché sur 24 h en dollars. La [FAQ](https://orbit.l0g.fr/?view=faq) propose une recherche et un index thématique. Le bouton Analyses regroupe les six outils. Dans la [vue Bulles](https://orbit.l0g.fr/?view=bubbles), le bitcoin sert de repère central en USD. En Replay, sa variation provient du relevé archivé.
+
 - Jusqu’à 50 favoris crypto, conservés sur votre appareil.
 - Vue Crypto (jusqu’à 100 actifs), catalogue consultable par nom ou symbole.
 - Pour les cryptos : variations sur 1H, 24H, 7D et 30D ; taille des tuiles selon la performance, la capitalisation ou le volume.

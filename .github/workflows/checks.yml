@@ -21,6 +21,7 @@ jobs:
           python-version: '3.11'
       - run: node --check web/core.js
       - run: node --check web/app.js
+      - run: node --check web/landing.js
       - run: node --check web/i18n.js
       - run: node --check web/insights.js
       - run: node --check web/radar.js

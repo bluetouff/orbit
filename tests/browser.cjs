@@ -28,9 +28,12 @@ async function main(){
     await page.goto(origin+'/web/');await page.waitForFunction(()=>state.snapshot);
     await page.screenshot({path:path.join(screenshots,'home.png')});
     assert.equal(await page.locator('#homeIntro').isVisible(),true);
-    assert.equal(await page.locator('#homeFaq details').count(),6);
+    assert.equal(await page.locator('#homeFaq details').count(),17);
     assert.equal(await page.locator('.project-links .support-link').isVisible(),true);
-    assert.equal(await page.locator('.tile-hit').count(),6);
+    const n=await page.evaluate(()=>[...document.querySelectorAll('.atlas-orb')].filter(b=>{
+      const c=byId(b.dataset.orbit);return c&&Number.isFinite(currentReturn(c,'24h'));
+    }).length);
+    assert.equal(await page.locator('.atlas-orb:visible').count(),n);
     assert.equal(await page.locator('#watchCount').textContent(),'0');
     await page.locator('#buildWatchlist').click();
     // Build a real-data watchlist through the actual onboarding controls.
@@ -40,6 +43,7 @@ async function main(){
     }
     assert.equal(await page.locator('#watchCount').textContent(),'6');
     await page.locator('#finishWelcome').click();
+    await page.locator('[data-layout=map]').click();await page.locator('#signalsToggle').click();
     await page.waitForFunction(()=>[...logos.values()].filter(l=>l.ok).length>=6);
     await page.waitForTimeout(400);
     async function geometry(){
@@ -107,9 +111,9 @@ async function main(){
     let mode='offline';
     await testPage.route('**/data.json',r=>mode==='offline'?r.abort():r.fulfill({json:mode==='stale'?{...fixture,snapshot:'2020-01-01T00:00:00Z'}:fixture}));
     await testPage.goto(origin+'/web/');await testPage.waitForFunction(()=>!state.loading);
-    // The failed fetch schedules paintMap on the next animation frame.
-    await testPage.locator('#mapMessageTitle').filter({hasText:'Market data unavailable'}).waitFor({timeout:3000});
-    assert.equal(await testPage.locator('#mapMessageTitle').textContent(),'Market data unavailable');
+    assert.equal(await testPage.locator('#atlasStatus').innerText(),'Market data unavailable');
+    assert.equal(await testPage.locator('.atlas-orb:visible').count(),0);
+    assert.equal(await testPage.locator('#atlasBtc').innerText(),'Unavailable');
     mode='fresh';await testPage.evaluate(()=>refresh());await testPage.locator('#buildWatchlist').click();await testPage.waitForSelector('.coin-choice');
     assert.equal(await testPage.locator('#welcomeResults img[src="x"]').count(),0);
     await testPage.evaluate(()=>{toggleCoin('test-0');state.onboarding=false;render();});
