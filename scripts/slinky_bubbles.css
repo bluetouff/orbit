@@ -1,0 +1,10 @@
+#privateStudy,#privateReport>button{padding:7px 12px;color:#ffb580;border:1px solid #995533;border-radius:20px;min-height:34px}
+#bubbleFields [data-private-gap]:not(:focus-visible){outline:3px solid #ff893d;outline-offset:3px}
+#privateReport{background:var(--bg);width:min(650px,calc(100% - 24px));font-size:14px;line-height:1.55}
+#privateReport .dialog-heading button{font-size:24px;padding:4px 10px}
+#privateReport p{color:var(--muted);margin:5px 0;overflow-wrap:anywhere}
+#privateReport input{max-width:100%;margin:16px 0}
+#privateReport section{padding:14px 0;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+#privateReport strong{color:#ffb580}
+#privateReport summary{color:var(--accent);cursor:pointer}
+#privateReport h4{margin-top:10px}

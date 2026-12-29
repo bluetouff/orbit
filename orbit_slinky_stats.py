@@ -1,0 +1,209 @@
+"""Private, forward-only assessment of the seven spread series."""
+import datetime as dt
+import json
+import math
+import os
+import sqlite3
+import statistics
+
+from orbit_spreads import ASSETS, DAY
+
+WEEK = 7*DAY
+STEP = 300
+SERIES = (*ASSETS, 'dex:ethereum', 'dex:chainlink')
+CHANGE = 'price_change_percentage_24h_in_currency'
+
+
+def timestamp(value):
+    if not isinstance(value, str) or len(value) > 40:
+        raise ValueError
+    stamp = dt.datetime.fromisoformat(value.replace('Z', '+00:00'))
+    if not stamp.tzinfo:
+        raise ValueError
+    return int(stamp.timestamp())
+
+
+def number(x):
+    return type(x) in (float, int) and -1e15 < x < 1e15
+
+
+def context(data, now):
+    status = data['status']['coingecko_markets']
+    if status['ok'] is not True or not now-420 <= timestamp(status['fetched_at']) <= now:
+        return {}
+    if not isinstance(data['coins'], list) or len(data['coins']) > 2000:
+        return {}
+    seen, prices, activity, changes = set(), {}, {}, {}
+    for c in data['coins']:
+        cid = c['id']
+        if not isinstance(cid, str) or cid in seen:
+            return {}
+        seen.add(cid)
+        try:
+            stamp = timestamp(c.get('last_updated'))
+        except (ValueError, OverflowError):
+            continue
+        price = c.get('current_price')
+        if (not now-600 <= stamp <= now or c.get('asset_type', 'crypto') != 'crypto'
+                or not number(price) or price < 1e-15):
+            continue
+        prices[cid] = (stamp, price)
+        cap, volume, change = c.get('market_cap'), c.get('total_volume'), c.get(CHANGE)
+        if number(change) and -100 < change < 1e6:
+            changes[cid] = change
+            if number(cap) and cap >= 1 and number(volume) and volume >= 0:
+                activity[cid] = math.log10(1+1000*volume/cap)
+    sd = statistics.pstdev(activity.values()) if len(activity) >= 20 else 0
+    mean = statistics.mean(activity.values()) if sd else None
+    if 'bitcoin' not in prices:
+        return {}
+    btc_at, btc = prices['bitcoin']
+    quotes = {}
+    for cid in ASSETS.keys() & prices.keys():
+        at, price = prices[cid]
+        if abs(at-btc_at) > 60:
+            continue
+        z = (activity[cid]-mean)/sd if sd and cid in activity else None
+        relative = None
+        if cid != 'bitcoin' and cid in changes and 'bitcoin' in changes:
+            relative = 100*((100+changes[cid])/(100+changes['bitcoin'])-1)
+        quotes[cid] = (at, price, btc_at, btc, z, relative)
+    return quotes
+
+
+def open_study(path, now):
+    db = sqlite3.connect(path)
+    db.row_factory = sqlite3.Row
+    # An existing, unrecognised database must never create a fresh window.
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table'").fetchone():
+        db.executescript("""
+            BEGIN IMMEDIATE;
+            CREATE TABLE study(start INTEGER NOT NULL);
+            CREATE TABLE cooldown(source TEXT PRIMARY KEY, until_at INTEGER, code INTEGER);
+            CREATE TABLE ticks(slot INTEGER PRIMARY KEY, at INTEGER);
+            CREATE TABLE quotes(slot INTEGER, cid TEXT, observed INTEGER, price REAL,
+                btc_at INTEGER, btc REAL, z REAL, relative REAL, PRIMARY KEY(slot,cid));
+            CREATE INDEX future ON quotes(cid,observed,slot);
+            CREATE TABLE gaps(series TEXT,slot INTEGER,at INTEGER,first INTEGER,last INTEGER,
+                low TEXT,high TEXT,bps REAL,baseline INTEGER,percentile REAL,streak INTEGER,
+                unusual INTEGER,episode INTEGER,qualified INTEGER,PRIMARY KEY(series,slot));
+            CREATE INDEX history ON gaps(series,at);
+            CREATE INDEX events ON gaps(series) WHERE episode=1;
+        """)
+        db.execute('INSERT INTO study VALUES (?)', (now,))
+        db.commit()
+    (row,) = db.execute('SELECT start FROM study').fetchall()
+    if type(row[0]) is not int or not 0 < row[0] <= now:
+        raise ValueError('Invalid study start')
+    return db, row[0]
+
+
+def reserve(db, slot):
+    if not 0 <= slot < WEEK//STEP:
+        return False
+    with db:
+        return db.execute('INSERT OR IGNORE INTO ticks(slot) VALUES (?)', (slot,)).rowcount == 1
+
+
+def record(db, slot, samples, quotes, now):
+    with db:
+        if not db.execute('UPDATE ticks SET at=? WHERE slot=? AND at IS NULL', (now, slot)).rowcount:
+            raise ValueError('Invalid or duplicate observation')
+        for cid, quote in quotes.items():
+            db.execute('INSERT INTO quotes VALUES (?,?,?,?,?,?,?,?)', (slot, cid, *quote))
+        for series, s in samples.items():
+            if series not in SERIES or s['quote'] != ('USDC' if ':' in series else 'USD'):
+                raise ValueError('Incompatible comparison')
+            if not now-300 <= s['from'] <= s['to'] <= s['at'] <= now:
+                continue
+            cid = series.split(':')[-1]
+            period = 2 if ':' in series else 1
+            prev = db.execute('SELECT * FROM gaps WHERE series=? ORDER BY slot DESC LIMIT 1',
+                              (series,)).fetchone()
+            if prev and (s['from'] <= prev['last'] or slot <= prev['slot']):
+                continue
+            bps = s['bps']
+            count, smaller = db.execute('SELECT count(*),sum(bps<?) FROM gaps WHERE series=? AND at>?',
+                                        (bps, series, now-DAY)).fetchone()
+            # Strict rank against exclusively earlier samples. A tie cannot beat itself.
+            rank = 100*smaller/count if count >= 12 else None
+            continues = (prev and prev['slot'] == slot-period and prev['low'] == s['low']
+                         and now-prev['at'] <= period*STEP+90)
+            streak = (prev['streak']+1 if continues else 1) if bps >= 10 else 0
+            unusual = streak >= 2 and rank is not None and rank >= 95
+            episode = unusual and not (continues and prev['unusual'])
+            z, relative = quotes[cid][-2:] if cid in quotes else (None, None)
+            qualified = unusual and z is not None and z >= 1 and relative is not None and abs(relative) >= .5
+            db.execute('INSERT INTO gaps VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                       (series, slot, now, s['from'], s['to'], s['low'], s['high'], bps,
+                        count, rank, streak, unusual, episode, qualified))
+
+
+def median(values):
+    return round(statistics.median(values), 5) if values else None
+
+
+def outcomes(db, series, hours, now, end):
+    """Freeze qualification at onset. Measure future spread and price independently."""
+    groups = {name: dict(episodes=0, pending=0, censored=0, usd=[], vs_btc=[], change_bps=[])
+              for name in ('all', 'qualified')}
+    cid = series.split(':')[-1]
+    events = db.execute('''SELECT g.*,q.price,q.btc FROM gaps g LEFT JOIN quotes q
+                           ON q.slot=g.slot AND q.cid=? WHERE g.series=? AND g.episode=1''', (cid, series))
+    for event in events:
+        due = event['at']+hours*3600
+        cutoff = min(due+600, end-1, now)
+        gap = db.execute('''SELECT bps FROM gaps WHERE series=? AND at BETWEEN ? AND ?
+                            AND first>=? ORDER BY at LIMIT 1''', (series, due, cutoff, due)).fetchone()
+        quote = db.execute('''SELECT q.price,q.btc FROM quotes q JOIN ticks t USING(slot)
+                              WHERE q.cid=? AND q.observed BETWEEN ? AND ? AND q.btc_at>=?
+                              AND t.at<=? ORDER BY q.observed,q.slot LIMIT 1''',
+                           (cid, due, cutoff, due, cutoff)).fetchone()
+        for name, result in groups.items():
+            if name == 'qualified' and not event['qualified']:
+                continue
+            result['episodes'] += 1
+            if due >= end:
+                result['censored'] += 1
+            elif now < min(due+600, end) and (not gap or not quote):
+                result['pending'] += 1
+            else:
+                if gap:
+                    result['change_bps'].append(gap['bps']-event['bps'])
+                if quote and event['price']:
+                    factor = quote['price']/event['price']
+                    result['usd'].append(100*(factor-1))
+                    if cid != 'bitcoin':
+                        result['vs_btc'].append(100*(factor/(quote['btc']/event['btc'])-1))
+    for result in groups.values():
+        for key in ('usd', 'vs_btc', 'change_bps'):
+            values = result[key]
+            result[key] = {'n': len(values), 'median': median(values)}
+        due = result['episodes']-result['pending']-result['censored']
+        result['missing_price'] = due-result['usd']['n']
+        result['missing_gap'] = due-result['change_bps']['n']
+    return groups
+
+
+def publish(db, directory, start, now):
+    end = start+WEEK
+    slots = db.execute('SELECT count(at) FROM ticks').fetchone()[0]
+    report = dict(version=1, start=start, end=end, at=min(now, end), finished=now >= end,
+                  slots=slots, expected=min(WEEK//STEP, 1+(now-start)//STEP),
+                  cooldown=[dict(r) for r in db.execute('SELECT * FROM cooldown WHERE until_at>?', (now,))],
+                  series=[])
+    for key in SERIES:
+        cid = key.split(':')[-1]
+        rows = db.execute('''SELECT g.*,q.observed,q.btc_at,q.z,q.relative FROM gaps g
+                             LEFT JOIN quotes q ON q.slot=g.slot AND q.cid=?
+                             WHERE g.series=? ORDER BY g.slot DESC LIMIT 24''', (cid, key))
+        history = [dict(row) for row in rows]
+        count = db.execute('SELECT count(*) FROM gaps WHERE series=?', (key,)).fetchone()[0]
+        report['series'].append(dict(key=key, count=count, history=history,
+                                     results={str(h): outcomes(db, key, h, now, end) for h in (1, 24)}))
+    tmp = directory/'report.tmp'
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, 'w') as stream:
+        json.dump(report, stream, allow_nan=False, separators=(',', ':'))
+    os.replace(tmp, directory/'report.json')
+    return report

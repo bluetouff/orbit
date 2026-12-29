@@ -11,6 +11,9 @@
 *.bak
 *.sqlite
 *.sqlite3
+report.json
+report.tmp
+study.sqlite-*
 __pycache__/
 *.py[cod]
 .venv/

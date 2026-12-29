@@ -1,0 +1,44 @@
+[Unit]
+Description=Orbit private seven-day spread study
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=notify
+NotifyAccess=main
+ExecStart=/usr/bin/python3 -I -B /opt/orbit-slinky/orbit_slinky.py
+DynamicUser=yes
+StateDirectory=orbit-slinky
+RuntimeDirectory=orbit-slinky
+StateDirectoryMode=0700
+RuntimeDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+RestartSec=60s
+TimeoutStartSec=90s
+TimeoutStopSec=15s
+RuntimeMaxSec=7d 2min
+MemoryMax=192M
+CPUQuota=20%
+TasksMax=32
+LimitCORE=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+InaccessiblePaths=-/etc/orbit -/var/www -/run/orbit-connect -/var/lib/orbit-social -/var/lib/orbit-bluesky
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

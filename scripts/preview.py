@@ -124,6 +124,7 @@ class PublicCache:
 
 class Handler(http.server.BaseHTTPRequestHandler):
     cache = PublicCache()
+    slinky = False
     protocol_version = "HTTP/1.1"
 
     def do_GET(self):
@@ -149,7 +150,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_error(404)
             return
         relative = path[4:]
-        if relative == "/data.json" or relative.startswith("/logos/"):
+        if self.slinky and relative in ("/slinky_bubbles.js", "/slinky_bubbles.css"):
+            body = read_regular(Path(__file__).with_name(relative[1:]), 50_000)
+            content_type = "text/javascript" if relative.endswith(".js") else "text/css"
+        elif relative == "/data.json" or relative.startswith("/logos/"):
             body, content_type = self.cache.get(relative)
         else:
             try:
@@ -160,6 +164,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.send_error(404)
                 return
             body, content_type = asset
+            if self.slinky and relative in ("/", "/index.html"):
+                body = body.replace(b"</head>", b'<link rel="stylesheet" href="slinky_bubbles.css">'
+                                    b'<script src="slinky_bubbles.js" defer></script></head>', 1)
         if body is None:
             self.send_error(503, "Public source unavailable")
             return
@@ -189,7 +196,9 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=8767)
     parser.add_argument("--snapshot", type=Path, help="Read a real local snapshot instead of the public feed")
     parser.add_argument("--logos", type=Path, help="Directory of local provider logos")
+    parser.add_argument("--slinky", action="store_true", help="Enable browser-only import of a private spread report")
     args = parser.parse_args()
+    Handler.slinky = args.slinky
     Handler.cache = PublicCache(args.snapshot.resolve() if args.snapshot else None, args.logos.resolve() if args.logos else None)
     server = PreviewServer(("127.0.0.1", args.port), Handler)
     print(f"Orbit2 preview: http://127.0.0.1:{server.server_port}/web/", flush=True)

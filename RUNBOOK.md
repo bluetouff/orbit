@@ -729,3 +729,66 @@ The Connect reader samples at most once per 300 seconds. Each asset keeps up to
 31 accepted observations per source. Only current pairs with compatible quotes
 and at most 60 seconds between timestamps qualify. Verify venue coverage and
 publication rights for any independently supplied export before enabling it.
+
+### Optional private seven-day study
+
+This standalone service never feeds the public Connect reader. It has no web
+route, provider key, new CoinGecko Demo call, public listener or blockchain node.
+The public release scripts do not install it. Verify the terms applicable to your
+use of the [Coinbase](https://www.coinbase.com/legal/market_data) and
+[Bitstamp](https://www.bitstamp.net/api/) data, including derived observations,
+before considering any distribution. The study ends without publishing anything.
+
+From a clean checkout of the intended revision on a supported Debian host, run
+as the normal operator. The installer checks the exact revision and verifies
+the pinned [Slinky release](https://github.com/dydxprotocol/slinky/releases/tag/v1.3.6)
+before extraction. The only administrator step installs and starts this study.
+
+~~~sh
+(
+  set -eu
+  rev=$(git rev-parse HEAD)
+  archive=$(mktemp)
+  trap 'rm -f -- "$archive"' EXIT
+  python3 -I -B scripts/deploy_slinky.py --revision "$rev" --download > "$archive"
+  sudo python3 -I -B scripts/deploy_slinky.py --revision "$rev" --apply < "$archive"
+  systemctl show orbit-slinky.service -p ActiveState -p StatusText -p MemoryCurrent
+)
+~~~
+
+Stop early with `sudo systemctl disable --now orbit-slinky.service`. The first
+start fixes the end time 168 hours later. Reboots and reactivation keep that
+deadline. Missed five-minute slots are not backfilled. The private directory
+retains a SQLite database and a small report for review. Keep both outside
+web roots and source control. Read the report with
+`sudo cat /var/lib/orbit-slinky/report.json`. To inspect a private copy locally,
+run `python3 scripts/preview.py --slinky` on your workstation, open
+[the bubble preview](http://127.0.0.1:8767/web/?view=bubbles) and use
+**Private spreads**. File selection stays in browser memory. The report keeps
+the latest 24 comparisons per series and outcomes for the whole window. Only
+unexpired anomalies can add an orange ring on the current 24h view.
+
+- Five USD series compare Coinbase with Bitstamp via short Slinky sessions.
+  The times represent provider updates, not necessarily execution times.
+- Two independent USDC series alternate every five minutes. They match native
+  ETH or LINK on Ethereum using [pool swaps](https://api.geckoterminal.com/docs/index.html)
+  of at least 100 USDC and the nearest of up to 1,000
+  [Binance public trades](https://github.com/binance/binance-spot-api-docs/blob/master/faqs/market_data_only.md).
+  The pool and token addresses are fixed. Quota errors pause both series for
+  at least 15 minutes. A missing or unsuitable trade gives no measurement.
+- Times may differ by up to 60 seconds and observations expire after 300
+  seconds. Gaps are 10,000 × (high / low − 1) basis points. A new episode
+  requires two consecutive gaps of at least 10 bp in the same direction,
+  the latest strictly above at least 95% of at least 12 previous measurements
+  in that series in the preceding 24 hours. An interruption resets the streak.
+- Qualification at onset requires a turnover z-score of at least 1 among
+  at least 20 dated crypto observations and an absolute 24h move relative
+  to BTC of at least 0.5%. BTC itself has no relative qualification.
+  Turnover uses log10(1 + 1,000 × 24h volume / market cap). Quotes come
+  from the existing Orbit snapshot. Missing context never qualifies.
+- At +1h and +24h, compare all episode starts and their qualified subset.
+  Take the first gap and aligned USD quotes independently within the next
+  ten minutes. Show median change in bp, median USD and BTC-relative returns
+  in percent and their individual sample sizes. Pending, missing and out-of-window
+  cases are distinct. These are exploratory observations, excluding fees, depth,
+  latency and gas. No executable price or expected profit is implied.
