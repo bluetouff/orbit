@@ -134,6 +134,51 @@ class RadarTests(unittest.TestCase):
         self.assertEqual(closed,later['radar']['reports'][0])
         self.assertEqual(rs.verify(db,first['hash'])[1],later['hash'])
 
+    def test_hourly_bubbles_use_only_archived_aligned_inputs(self):
+        stamp = rs.iso(START)
+        frame = dict(at=START, fields=['last_updated', radar.MOVE],
+                     inputs={'bitcoin':[stamp,1], 'ethereum':[stamp,-2], 'old':[rs.iso(START-61),0],
+                             'future':[rs.iso(START+1),3], 'missing':[stamp,None]},
+                     universe=['bitcoin','ethereum','old','future','missing'],
+                     radar={'wave':{'hits':[{'id':'ethereum','status':'live'}]}},
+                     observatory={'quality':{'ethereum':{'phase':'confirmed'}}},
+                     socialKinds={'ethereum':'awakening'}, symbols={'bitcoin':'btc','ethereum':'<bad>'})
+        rows = radar.bubble_rows(frame)
+        self.assertEqual(rows,[['bitcoin','btc',1,stamp,None,None],
+                               ['ethereum',None,-2,stamp,'confirmed','awakening']])
+        for bad in (dict(frame,fields=[]),dict(frame,inputs={}),
+                    dict(frame,universe=['ethereum']),dict(frame,universe=['bitcoin'])):
+            self.assertEqual(radar.bubble_rows(bad),[])
+        frame['inputs']['bitcoin'][0]=rs.iso(START+1)
+        self.assertEqual(radar.bubble_rows(frame),[])
+
+    def test_hydrate_cached_hour_with_no_rewrite_or_invented_ticker(self):
+        snapshot(self.root)
+        current=snapshot(self.root,START+3600)
+        first=current['indicators']['research']['radar']['hours'][0]
+        self.assertEqual(len(first['bubbles']),24)
+        self.assertEqual(first['bubbles'][1][:3],['test-1','t1',25])
+        self.assertTrue(v.valid_indicators(current['indicators'],current['status']['coingecko_markets']))
+        db=ind.private_store(self.root)
+        self.addCleanup(db.close)
+        state=json.loads(db.execute("SELECT body FROM meta WHERE name='research'").fetchone()[0])
+        del state['report']['radar']['hours'][0]['bubbles']
+        db.execute("UPDATE meta SET body=? WHERE name='research'",(rs.encode(state),))
+        db.commit()
+        nxt=snapshot(self.root,START+3900)
+        self.assertEqual(first,nxt['indicators']['research']['radar']['hours'][0])
+        self.assertNotIn('inputs',first)
+        self.assertNotIn('symbols',first)
+        rs.verify(db,first['hash'])
+        for mutate in (lambda rows:rows.pop(0),lambda rows:rows.append(rows[1]),
+                       lambda rows:rows.__delitem__(slice(1,None)),lambda rows:rows[1].__setitem__(0,None),
+                       lambda rows:rows[1].append('extra'),lambda rows:rows[1].__setitem__(1,'<script>'),
+                       lambda rows:rows[1].__setitem__(2,True),lambda rows:rows[1].__setitem__(3,rs.iso(START+1)),
+                       lambda rows:rows[1].__setitem__(4,'other'),lambda rows:rows[1].__setitem__(5,'cooling')):
+            data=copy.deepcopy(current)
+            mutate(data['indicators']['research']['radar']['hours'][0]['bubbles'])
+            self.assertFalse(v.valid_indicators(data['indicators'],data['status']['coingecko_markets']))
+
     def test_gap_only_day_has_no_fabricated_close(self):
         snapshot(self.root)
         ind.record_gap(self.root,dict(attempted_at=rs.iso(START+DAY),error='OSError'))

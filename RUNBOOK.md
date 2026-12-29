@@ -666,7 +666,7 @@ provider profile, and stops a newly started reader if the release fails.
 rev=$(git rev-parse HEAD)
 python3 scripts/deploy_social.py --revision "$rev" &&
 sudo python3 scripts/deploy_social.py --revision "$rev" --apply &&
-python3 scripts/verify_collection.py --social --sentiment
+python3 scripts/verify_collection.py --bubbles --social --sentiment
 ```
 
 Check service health with `systemctl show orbit-social.service -p ActiveState -p StatusText`.

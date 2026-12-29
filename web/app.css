@@ -362,7 +362,6 @@ html.legal-html,html.legal-html body{min-height:100%;height:auto;overflow:auto}.
   #bubbleFocus{gap:4px;padding-right:6px}
 }
 @container(max-width:550px){
-  #bubbleKey{order:3}
   #bubbleMotion,#bubbleKey:not(:empty)+#bubbleMotion{margin-left:auto}
   #bubbleRotations{font-size:11px}
   .bubble-rotation{padding:4px 6px;gap:4px;order:2}
@@ -450,3 +449,110 @@ button.social-reading:hover,button.social-reading:focus-visible{background:#243a
   #shell:has(.bubble-mode) .select-label:last-of-type{justify-content:flex-end}
   .bubble-rotation strong{font-size:11px}
 }
+
+/* Research shortcuts and compact signal controls */
+.insight-links,.bubble-mode .insight-links{gap:5px}
+.insight-links button{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:4px 9px;border:1px solid #343e41;background:#191f22;border-radius:8px;line-height:1.15;transition:background .16s,border-color .16s}
+.insight-links button svg{flex:none}
+.insight-links button:hover,.insight-links button:focus-visible{background:#243335;border-color:currentColor;text-decoration:none}
+.insight-links [data-insight=research]{border-color:#28434b;background:#16252a}
+.bubble-mode .insight-links button{min-height:30px;font-size:12px;padding:4px 7px;gap:5px}
+.bubble-mode .insight-strip{gap:3px 8px}
+.bubble-modes,#bubbleReplay{display:flex;align-items:center;gap:3px}
+.bubble-modes{padding:3px;border:1px solid #384449;border-radius:10px;background:#171d20}
+.bubble-modes button,#bubbleReplay button{min-height:28px;padding:4px 10px;color:var(--muted);font-weight:600;white-space:nowrap;border-radius:7px}
+.bubble-modes [aria-pressed=true]{color:#10251c;background:var(--accent)}
+.bubble-modes [data-bmode=replay][aria-pressed=true]{background:#e2c6ff;color:#271c30}
+.bubble-modes button:hover:not(:disabled),#bubbleReplay button:hover{box-shadow:inset 0 0 0 1px var(--cyan)}
+#bubbleReplay{flex:1;min-width:min(100%,390px);gap:8px;flex-wrap:wrap}
+#replaySeek{flex:1;min-width:85px;height:30px;accent-color:#dbb9ff;cursor:pointer}
+#bubbleReplay button{color:#ecd7ff;background:#2c2334;border:1px solid #624775}
+#replayDate{color:#ecd7ff;font-weight:600}
+#bubbleReadout{color:var(--muted);font-size:12px;line-height:1.4;margin-bottom:6px;overflow-wrap:anywhere}
+#bubbleView[data-mode=replay] #bubbleReadout{color:#dfc7f5}
+#bubbleFields .bubble-empty{margin:auto;color:var(--muted);font-size:16px;text-align:center;padding:20px}
+#bubbleView[data-mode=replay] #bubbleFields{border-top:1px solid #574168;padding-top:6px}
+.map-section:has(#bubbleView:not([hidden])[data-mode=replay]) :is(.insight-strip,.map-footer,#filterNotice,#orbitBrief,.insight-links){display:none}
+#bubbleKey .bubble-aligned{--ring:#6de7cf}
+#bubbleKey .bubble-split{--ring:#ffae7a}
+#bubbleKey .bubble-fresh{--ring:#f7d877}
+#bubbleKey .bubble-weakening,#bubbleKey .bubble-fragile{--ring:#d1adff}
+#bubbleKey .bubble-single{--ring:#adbdc5}
+#bubbleKey :is(.bubble-aligned,.bubble-split,.bubble-fresh,.bubble-fragile,.bubble-single,.bubble-weakening)::before{
+  width:14px;aspect-ratio:auto;border:none;color:var(--ring);font-size:16px
+}
+#bubbleKey .bubble-aligned::before{content:"◎"}
+#bubbleKey .bubble-split::before{content:"⇄"}
+#bubbleKey .bubble-fresh::before{content:"✦"}
+#bubbleKey .bubble-fragile::before,#bubbleKey .bubble-weakening::before{content:"↘"}
+#bubbleKey .bubble-single::before{content:"◦"}
+#bubbleKey button{white-space:nowrap}
+#bubbleKey button[data-isolate=social]{white-space:normal}
+#bubbleKey{gap:4px}
+#bubbleView .bubble-tools{gap:5px 7px}
+.bubble-filters{display:contents}
+#bubbleView[data-mode=replay] .bubble-filters{display:none}
+#shell:has(#bubbleView:not([hidden])[data-mode=replay]) :is(#signalsPanel,#signalsToggle,#marketSummary,#periodControl,#viewControl,.toolbar .select-label){display:none}
+#shell:has(#bubbleView:not([hidden])[data-mode=replay]) .workspace{grid-template-columns:minmax(0,1fr)}
+#shell:has(#bubbleView:not([hidden])[data-mode=replay]) .toolbar{display:flex}
+#bubbleView[data-mode=replay] .bubble-tools{flex-wrap:wrap}
+@container(max-width:1120px){
+  .bubble-filters{display:flex;align-items:center;gap:6px;max-width:100%;order:2;flex:1 0 100%;overflow-x:auto;scrollbar-width:thin;padding-block:2px;scrollbar-color:#506065 transparent}
+  .bubble-filters>*{flex:none}
+  .bubble-filters .bubble-rotation{flex-shrink:0;white-space:nowrap;order:0}
+  .bubble-filters #bubbleKey{flex-wrap:nowrap;order:1}
+  .bubble-filters #bubbleFocus{order:0;flex-shrink:0}
+  .bubble-filters #bubbleBenchmark{order:0}
+  #bubbleView .bubble-tools #bubbleMotion{margin-left:auto}
+}
+.bubble-tools:has(#bubbleKey button:nth-child(3)) .bubble-pair{display:none}
+.bubble-tools:has(#bubbleKey button:nth-child(3)) #bubbleFocus span:first-of-type{display:none}
+.bubble-tools:has(#bubbleKey button:nth-child(3)) #bubbleFocus .bubble-short{display:inline}
+.bubble-tools #bubbleMotion{margin-left:auto}
+.bubble-tools #bubbleKey:not(:empty)+#bubbleMotion{margin-left:0}
+.orbit-bubble[data-cue]{--glow:var(--ring,var(--turn,#9bcaff))}
+.orbit-bubble[data-cue=confirmed]{--glow:#a0f4dc}
+.orbit-bubble[data-cue=weakening],.orbit-bubble[data-cue=fading]{--glow:#c397ff}
+.orbit-bubble[data-cue=recovering]{--glow:#52e0e7}
+.orbit-bubble[data-cue=volume]{--glow:#f7c758}
+.orbit-bubble[data-reversal=failed]{--glow:#ffa471}
+.orbit-bubble[data-reversal=weakening]{--ring-badge:#d1adff}
+.bubble-halo{position:absolute;inset:-1px;border-radius:50%;pointer-events:none;border:1.5px solid var(--glow);box-shadow:0 0 10px color-mix(in srgb,var(--glow) 42%,transparent)}
+[data-match=aligned] .bubble-halo,[data-reversal=confirmed] .bubble-halo{border:4px double var(--glow);inset:-3px;box-shadow:0 0 14px color-mix(in srgb,var(--glow) 52%,transparent)}
+[data-match=split] .bubble-halo{border:2px solid #ffa471;border-left-color:#a6e2fc;border-bottom-color:#a6e2fc}
+[data-reversal=failed] .bubble-halo{border:2px dashed #ffa471}
+.orbit-bubble[data-cue]:not(:hover,:focus-visible){outline:none}
+.orbit-bubble[data-cue][data-signal-ring]::before{display:none}
+.bubble-orbit{color:#91caff;pointer-events:none}
+.bubble-orbit::before{content:"";position:absolute;bottom:-2px;left:50%;width:5px;aspect-ratio:1;border-radius:50%;background:currentColor;box-shadow:0 0 6px currentColor}
+.bubble-glyph{display:grid;place-items:center;position:absolute;left:15%;top:15%;translate:-50% -50%;width:clamp(10px,20cqi,18px);aspect-ratio:1;background:var(--glow);color:#152228;font-weight:850;font-size:clamp(9px,16cqi,13px);border-radius:50%}
+.orbit-bubble .bubble-caption{display:none}
+.orbit-bubble.has-caption .bubble-caption{display:block;color:var(--glow);font-size:min(18px,var(--caption-fit));font-weight:700;line-height:1.3;white-space:nowrap;margin-top:2cqi}
+.orbit-bubble.has-caption>.bubble-arrow{right:6%;bottom:27%}
+.orbit-bubble.has-caption .bubble-name{font-size:min(64px,25cqi,var(--ticker-fit))}
+.orbit-bubble.has-caption .bubble-return{font-size:min(38px,14cqi,var(--return-fit));margin-top:0}
+.orbit-bubble.has-caption .coin-logo{width:min(17cqi,55px);height:min(17cqi,55px);margin-bottom:1cqi}
+.orbit-bubble[data-fresh=true] .bubble-halo::after{content:"";position:absolute;top:0;left:50%;translate:-50% -50%;width:clamp(5px,8cqi,9px);aspect-ratio:1;background:var(--gold);clip-path:polygon(50% 0,65% 35%,100% 50%,65% 65%,50% 100%,35% 65%,0 50%,35% 35%)}
+@keyframes bubble-pulse{50%{opacity:.55;scale:1.04}}
+@keyframes bubble-dim{50%{opacity:.42;scale:.96}}
+[data-cue=recovering] .bubble-halo,[data-cue=volume] .bubble-halo,[data-social] .bubble-halo{animation:bubble-pulse 2.8s ease-in-out infinite paused}
+[data-cue=fading] .bubble-halo,[data-cue=weakening] .bubble-halo{animation:bubble-dim 4.2s ease-in-out infinite paused}
+#bubbleView[data-moving=true] .orbit-bubble:not(:hover,:focus) .bubble-halo{animation-play-state:running}
+@media(max-width:780px){
+  .bubble-mode .insight-links button{min-height:40px}
+  .insight-links button{font-size:11px;padding-inline:5px}
+  .bubble-modes button,#bubbleReplay button{min-height:34px}
+}
+@container(max-width:550px){
+  #bubbleView .bubble-tools{gap:4px}
+  .bubble-modes{margin-right:auto}
+  #bubbleMotion{order:0}
+  #bubbleBenchmark,#bubbleFocus,.bubble-rotation{order:1}
+  #bubbleKey{order:2}
+  #bubbleKey button{padding:3px 6px;min-height:32px}
+  #bubbleView .bubble-tools #bubbleMotion{margin-left:0}
+  #replayDate{order:2;flex-basis:100%}
+}
+
+.bubble-reason{display:grid;gap:4px;padding:12px;margin:6px 0 14px;background:#1a2a2a;border-left:3px solid var(--accent);border-radius:6px;color:var(--ink);font-size:13px}
+.bubble-reason b{color:var(--accent);font-size:15px}

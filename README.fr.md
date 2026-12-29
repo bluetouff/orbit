@@ -12,6 +12,7 @@ Favoris et carte de marché crypto, par l0g Lab. Logiciel sous [licence MIT](LIC
 - Fiches de marché, dates des sources et états explicites lorsque les données sont anciennes ou indisponibles.
 - Interface FR/EN, navigation au clavier, import et export JSON locaux.
 - La vue Bulles sépare les actifs selon leur performance face au BTC. Un clic isole les hausses moins fortes ou les baisses plus modérées que celles du bitcoin. Sur 24 h, le Radar distingue les rebonds confirmés et les faux départs. Le lien `?view=bubbles` ouvre le marché directement.
+- Le mode Signaux met en avant les convergences et les divergences. Le Replay reprend le top 100 de chaque relevé sur les 24 dernières heures UTC terminées, avec les variations sur 24 h en USD. Les heures manquantes restent vides.
 - Vue liste avec recherche, tri et chiffres lisibles sur mobile ; symboles dans les tuiles assez grandes.
 - Référence statistique filtrée optionnelle, exclusions partielles sourcées et datées, comparaison des nombres de signaux.
 - Performance en USD ou face au BTC sur la carte, les bulles et la liste. Les compteurs excluent le BTC et exigent des cotations synchronisées.

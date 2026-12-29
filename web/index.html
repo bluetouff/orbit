@@ -64,19 +64,33 @@
       <div class="insight-strip">
         <div class="segments" role="group" aria-label="Return benchmark"><button data-base="USD" aria-pressed="true">USD</button><button data-base="BTC" aria-pressed="false">BTC</button></div>
         <div class="breadth-copy" id="breadthSummary" aria-live="polite"></div>
-        <div class="insight-links"><button data-insight="radar">Orbit Radar</button><button data-insight="rotation">Rotations</button><button data-insight="risk">Watchlist risk</button><button data-insight="sentiment">Sentiment</button><button data-insight="journal">Signal results</button><button data-insight="research">Orbit Research</button></div>
+        <div class="insight-links"><button data-insight="radar"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 9A9 9 0 1 1 15 3.5M16.8 11A5 5 0 1 1 13 7.1M12 12 21 3M13 12a1 1 0 1 1-2 0 1 1 0 1 1 2 0"></path></svg>Orbit Radar</button><button data-insight="rotation"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9a9 9 0 0 1 15-3l2 2M20 3v5h-5M21 15a9 9 0 0 1-15 3l-2-2M4 21v-5h5"></path></svg>Rotations</button><button data-insight="risk"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5zM12 8v5M12 16v.2"></path></svg>Watchlist risk</button><button data-insight="sentiment"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h5l3-8 4 16 3-8h5"></path></svg>Sentiment</button><button data-insight="journal"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19V9m7 10V4m7 15v-7"></path></svg>Signal results</button><button data-insight="research"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6m-5 0v7l-6 9q-1 2 2 2h12q3 0 2-2l-6-9V3M8 14h8"></path></svg>Orbit Research</button></div>
       </div>
       <div class="list-tools" id="listTools" hidden><label class="search-box"><img class="icon" src="icons/search.svg" alt=""><input id="assetSearch" type="search" maxlength="80" placeholder="Search this selection" aria-label="Search this selection" autocomplete="off" spellcheck="false"></label><label class="select-label">Sort<select id="sortSelect"><option value="rank">Market rank</option><option value="name">Name</option><option value="performance">Performance</option><option value="market_cap">Market cap</option><option value="total_volume">Volume</option><option value="signals">Signals</option></select></label></div>
       <div id="assetList" class="asset-list" hidden><table><caption class="sr-only">Assets in this selection</caption><thead><tr><th scope="col">Asset</th><th scope="col" class="list-price">Price</th><th scope="col" id="returnColumn">24H</th><th scope="col" class="list-cap">Market cap</th><th scope="col" class="list-volume">24H volume</th><th scope="col">Signals</th></tr></thead><tbody id="assetRows"></tbody></table><p id="listEmpty" class="empty-description" role="status" hidden>No matching assets</p></div>
       <p id="filterNotice" class="filter-notice" role="status" hidden></p>
       <div id="bubbleView" hidden>
         <div class="bubble-tools">
-          <button type="button" id="bubbleBenchmark"></button>
-          <button type="button" id="bubbleFocus" aria-pressed="false" hidden></button>
-          <div id="bubbleRotations" role="group" hidden></div>
-          <div class="bubble-key" id="bubbleKey"></div>
+          <div class="bubble-modes" role="group" aria-label="Bubble view">
+            <button type="button" data-bmode="market" aria-pressed="true">Market</button>
+            <button type="button" data-bmode="signals" aria-pressed="false">Signals</button>
+            <button type="button" data-bmode="replay" aria-pressed="false">Replay</button>
+          </div>
+          <div id="bubbleReplay" hidden>
+            <button type="button" id="replayRun">Play</button>
+            <input id="replaySeek" type="range" min="0" max="23" value="0" step="1" aria-label="Historical observation">
+            <output id="replayDate" for="replaySeek"></output>
+            <button type="button" id="replayExit">Back to live</button>
+          </div>
+          <div class="bubble-filters">
+            <button type="button" id="bubbleBenchmark"></button>
+            <button type="button" id="bubbleFocus" aria-pressed="false" hidden></button>
+            <div id="bubbleRotations" role="group" hidden></div>
+            <div class="bubble-key" id="bubbleKey"></div>
+          </div>
           <button type="button" id="bubbleMotion" aria-controls="bubbleFields"></button>
         </div>
+        <div id="bubbleReadout" hidden></div>
         <div id="bubbleFields"></div>
         <div id="bubbleOthers" hidden></div>
         <div id="bubbleTip" role="tooltip" hidden></div>

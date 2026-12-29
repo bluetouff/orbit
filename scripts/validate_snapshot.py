@@ -256,6 +256,32 @@ def radar_pool(wave):
             and count_between(wave['above'],0,wave['covered']))
 
 
+def valid_bubbles(frame):
+    rows = frame.get('bubbles', [])
+    if not isinstance(rows, list) or len(rows) > 100:
+        return False
+    if not rows:
+        return True
+    if len(rows) < 2 or not frame['market'] or frame['market']['btc'] <= -100:
+        return False
+    seen = {}
+    for row in rows:
+        if not isinstance(row, list) or len(row) != 6:
+            return False
+        key, symbol, value, stamp, reversal, social = row
+        at = utc_seconds(stamp)
+        if (not isinstance(key, str) or not COIN_ID_RE.fullmatch(key) or key in seen
+                or symbol is not None and (not isinstance(symbol, str) or not SYMBOL_RE.fullmatch(symbol))
+                or not is_num(value) or value < -100 or not 0 <= utc_seconds(frame['at'])-at <= 600
+                or reversal not in (None, 'failed', 'confirmed', 'weakening')
+                or social not in (None, 'concentrated','cooling','awakening','recovery','overheat','divergence')
+                or social and key not in SOCIAL_IDS
+                or key == 'bitcoin' and (reversal or value != frame['market']['btc'] or social == 'recovery')):
+            return False
+        seen[key] = at
+    return 'bitcoin' in seen and all(abs(stamp-seen['bitcoin']) <= 60 for stamp in seen.values())
+
+
 def valid_radar(data, at, kinds, research):
     if (set(data) != {'version','market','sectors','wave','hours','reports','preview'}
             or not count_between(data['version'],1,1) or not radar_snapshot(data)):
@@ -284,8 +310,8 @@ def valid_radar(data, at, kinds, research):
                     or (hit['change'] is not None and (end==start or not in_range(hit['change'],-100,100000)))):
                 return False
 
-    def valid_frame(frame):
-        if (set(frame) != {'at','seq','hash','active','market','sectors','wave'}
+    def valid_frame(frame, hourly=False):
+        if (set(frame) - ({'bubbles'} if hourly else set()) != {'at','seq','hash','active','market','sectors','wave'}
                 or not count_between(frame['seq'],1,research['sequence']-1) or not HASH.fullmatch(frame['hash'])
                 or not utc_seconds(research['since']) <= utc_seconds(frame['at']) < at
                 or not isinstance(frame['active'],dict) or set(frame['active'])-kinds
@@ -305,7 +331,7 @@ def valid_radar(data, at, kinds, research):
     last = at//3600
     for frame in data['hours']:
         hour = utc_seconds(frame['at'])//3600
-        if not at//3600-24 <= hour < last or not valid_frame(frame):
+        if not at//3600-24 <= hour < last or not valid_frame(frame, True) or not valid_bubbles(frame):
             return False
         last = hour
     for report, seal in zip(data['reports'],research['seals']):
@@ -469,9 +495,12 @@ def valid_observatory(research, at, kinds):
     return True
 
 
+SOCIAL_IDS = {'bitcoin','ethereum','solana','chainlink','bittensor','ripple','dogecoin','cardano','aave','uniswap'}
+
+
 def valid_social(data, at):
     kinds = {'awakening','recovery','overheat','cooling','concentrated','divergence'}
-    ids = {'bitcoin','ethereum','solana','chainlink','bittensor','ripple','dogecoin','cardano','aave','uniswap'}
+    ids = SOCIAL_IDS
     if (set(data) != {'version','hour','windows'} or not count_between(data['version'], 1, 1)
             or not isinstance(data['windows'], list) or len(data['windows']) > 18):
         return False

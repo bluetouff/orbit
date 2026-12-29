@@ -63,6 +63,28 @@ class VerifyTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(verify.CollectionError):
                 verify.inspect(data, NOW)
 
+    def test_bubble_check_requires_a_playable_hour_after_two_advances(self):
+        stamp = snapshot(-300)['snapshot']
+        rows = [['bitcoin','btc',1,stamp,None,None], ['ethereum','eth',2,stamp,None,None]]
+        for size in (0, 1, 2):
+            responses = []
+            for n in range(3):
+                data = snapshot(n*10)
+                frame = {'at':stamp, 'bubbles':rows[:size]}
+                report = dict(sequence=n+1, hash=str(n), macro=None, ranks={},
+                              observatory=dict(points=[], memory={}, reliability=[]),
+                              radar=dict(sectors=[], reports=[], hours=[frame]))
+                data['indicators'] = {'research':report}
+                responses.append((json.dumps(data).encode(), {}))
+            with self.subTest(size=size), patch.object(verify.time, 'time', return_value=NOW+20), \
+                    patch.object(verify, 'public', side_effect=responses), \
+                    patch.object(verify, 'valid_indicators', return_value=True):
+                if size == 2:
+                    self.assertEqual(verify.verify(bubbles=True, interval=0), data)
+                else:
+                    with self.assertRaisesRegex(verify.CollectionError, 'Missing hourly bubble'):
+                        verify.verify(bubbles=True, interval=0)
+
     def test_requires_two_advances_of_each_source_not_just_new_file_dates(self):
         clock = [NOW]
         unchanged = snapshot()

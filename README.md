@@ -370,6 +370,13 @@ counter isolates gains that lag BTC or losses that beat BTC. The 24H view also
 marks confirmed rebounds and false starts from Radar. Open the market directly
 with `?view=bubbles`. All three layouts preserve the watchlist, horizon and filter.
 
+Signals mode prioritizes agreement or disagreement between BTC rotation, Radar
+rebound tracking and price versus activity. Social attention never counts as
+directional confirmation. New signals require a comparable prior hourly reading.
+Replay uses only dated observations from the historical top 100, with 24H USD
+returns for up to 24 closed UTC hours. Missing slots stay empty. Older observations
+without a ticker use the archived ID. Return to live restores the current selection.
+
 List search is local to the displayed selection. Unavailable values sort
 last, and mobile rows retain price, cap and volume. Divergence filtering is
 disabled outside 24H and resets to all assets when the horizon changes.

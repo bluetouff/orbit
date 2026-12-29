@@ -50,6 +50,13 @@ async function main(){
         windows:[example,{...example,scope:'us/moderate'},
           {kind:'recovering',scope:'all',n:0,missed:0,grade:'building',hours:168,nextDue:new Date(Date.parse(stamp)+3600000).toISOString()},{kind:'volume',hours:1,scope:'all',n:1,missed:0,grade:'building',nextDue:null}]};
       if(attention){
+        const replay=(offset,move)=>{
+          const at=new Date(Date.parse(stamp)-offset*3600000).toISOString();
+          return {...radar.hours[0],at,seq:106-offset,active:{recovering:['retired-id']},
+            bubbles:[['bitcoin','btc',2.1,at,null,null],['retired-id',null,move,at,'confirmed',null],
+              ['ethereum','oldeth',1,at,null,'awakening'],['test-2','t2',0,at,null,null]]};
+        };
+        radar.hours=[replay(1,-2),replay(2,5),replay(4,4)];
         Object.assign(coins[7],{id:'ethereum',symbol:'eth',name:'Ethereum'});
         const end=new Date(Math.floor(Date.parse(stamp)/3600000)*3600000).toISOString();
         indicators.research.social={version:1,hour:{end,progress:24,covered:true,signals:{
@@ -471,6 +478,48 @@ async function main(){
     for(const [lang,width] of [['fr',320],['en',1440]]){
       await page.setViewportSize({width,height:820});
       await page.locator('[data-lang="'+lang+'"]').click();
+      assert.equal(await page.locator('.insight-links button svg[aria-hidden=true]').count(),6);
+      const marketMode=page.locator('[data-bmode=market]');
+      const focusMode=page.locator('[data-bmode=signals]');
+      const replayMode=page.locator('[data-bmode=replay]');
+      const full=await page.locator('.orbit-bubble').count();
+      await focusMode.click();
+      assert.equal(await focusMode.getAttribute('aria-pressed'),'true');
+      assert.ok(await page.locator('.orbit-bubble').count()<full);
+      assert.equal(await page.locator('.orbit-bubble:not([data-cue])').count(),0);
+      assert.equal(await page.locator('[data-bubble="test-2"]').getAttribute('data-match'),'aligned');
+      await page.locator('[data-bubble="test-2"]').press('Enter');
+      await page.locator('#assetDialog[open]').waitFor();
+      assert.equal(await page.locator('.bubble-reason b').innerText(),'Convergence');
+      assert.match(await page.locator('.bubble-reason span').innerText(),/Reprise|Recovery/);
+      await page.keyboard.press('Escape');
+      assert.ok(await page.locator('[data-isolate=fresh]').isVisible());
+      await page.locator('[data-isolate=aligned]').click();
+      assert.equal(await page.locator('.orbit-bubble:not([data-match=aligned])').count(),0);
+      await marketMode.click();
+      assert.equal(await page.locator('.orbit-bubble').count(),full);
+      await replayMode.click();
+      const seek=pos=>page.locator('#replaySeek').evaluate((e,n)=>{e.value=n;e.dispatchEvent(new Event('input'));},pos);
+      assert.ok(await page.locator('#replayExit').isVisible());
+      assert.equal(await page.locator('#replaySeek').inputValue(),'20');
+      assert.equal(await page.locator('#bubbleFields [data-bubble]').count(),3);
+      assert.equal(await page.locator('[data-bubble=ethereum] .bubble-name').textContent(),'OLDETH');
+      assert.ok(await page.locator('#signalsPanel').isHidden());
+      await page.locator('[data-bubble=ethereum]').click();
+      assert.match(await page.locator('#bubbleReadout').innerText(),/OLDETH/);
+      assert.equal(await page.locator('#assetDialog').isVisible(),false);
+      await seek(21);
+      assert.ok(await page.locator('.bubble-empty').isVisible());
+      assert.equal(await page.locator('.orbit-bubble').count(),0);
+      await seek(22);
+      assert.equal(await page.locator('[data-bubble=retired-id]').getAttribute('data-side'),'ahead');
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      await page.locator('#replayRun').click();
+      await page.waitForFunction(()=>document.getElementById('replaySeek').value==='23',null,{timeout:4500});
+      assert.equal(await page.locator('[data-bubble=retired-id]').getAttribute('data-side'),'behind');
+      await page.locator('#replayExit').click();
+      assert.equal(await marketMode.getAttribute('aria-pressed'),'true');
+      assert.equal(await page.locator('[data-bubble=retired-id]').count(),0);
       const social=page.locator('#bubbleKey [data-isolate=social]');
       await social.waitFor({timeout:4000});
       assert.match(await social.innerText(),lang==='fr'?/Réveil social/:/Social awakening/);
@@ -503,7 +552,7 @@ async function main(){
     await page.locator('.tile-hit').first().waitFor();
     assert.equal(new URL(page.url()).search,'');
     assert.deepEqual(await context.cookies(),[]);assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-    console.log('PASS: browser FR/EN, 320/390/768/1440, bubbles/motion/rotations/BTC/Radar, list/search/sort, reference, filter, keyboard, import/export, persistence, outage and recovery, no third-party calls.');
+    console.log('PASS: browser FR/EN, 320/390/768/1440, bubbles/focus/replay/motion/rotations/BTC/Radar, list/search/sort, reference, filter, keyboard, import/export, persistence, outage and recovery, no third-party calls.');
   }catch(error){if(page)await page.screenshot({path:path.join(screenshots,'failure.png'),fullPage:true});throw error;}
   finally{if(browser)await browser.close();server.kill();await fs.rm(tmp,{recursive:true,force:true});}
 }

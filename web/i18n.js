@@ -1,6 +1,20 @@
 'use strict';
 (function(root){
   const fr={
+    'Hourly replay unavailable':'Replay horaire indisponible',
+    'Replay the last 24 closed hours':'Revoir les 24 dernières heures terminées',
+    'Thresholds':'Seuils',
+    'Bubble view':'Vue Bulles','Historical observation':'Observation historique','Archive':'Archive',
+    'Play':'Lecture','Back to live':'Retour au direct','No observation':'Relevé absent',
+    'No observation for this hour.':'Aucun relevé exploitable pour cette heure.',
+    'Archive · top 100 · 24H USD':'Archive · top 100 · 24 h USD','Leading basket':'Panier en tête',
+    '{n}/24 hours available':'{n}/24 heures disponibles','Compared with {date}':'Depuis le relevé du {date}',
+    'No active signal in this selection.':'Aucun signal actif dans cette sélection.',
+    'Signals only · larger bubbles show convergences and divergences.':'Signaux seuls · les grandes bulles indiquent les convergences et divergences.',
+    'Convergence':'Convergence','Divergence':'Divergence','Isolated':'Isolé','Fragile':'Fragiles',
+    'Past false start':'Faux départ passé','Weakening':'Repli','Confirmed':'Confirmé',
+    'Active rally':'Hausse active','Thin rally':'Hausse fragile','Active fall':'Baisse active','Flat price':'Prix stable',
+    'Risk':'Risque','Results':'Bilan','Research':'Recherche',
     'Orbit measures hourly attention using public Bluesky posts. Temporary keyed fingerprints help count distinct authors and repeated texts. Hourly aggregates are retained for 90 days. Orbit publishes no posts, account identifiers or individual opinions.':'Orbit mesure l’attention horaire à partir de publications publiques sur Bluesky. Des empreintes temporaires à clé permettent de compter les auteurs distincts et les textes répétés. Orbit conserve les agrégats horaires pendant 90 jours. Orbit ne publie aucun message, identifiant de compte ou avis individuel.',
     'Social awakening':'Réveil social','Social divergence':'Divergence sociale',
     'Recovery with attention':'Reprise accompagnée','Overheating':'Surchauffe',

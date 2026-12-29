@@ -510,6 +510,9 @@ def update(db, at, stamp, coins, aligned, states, new, previous):
                  fields=fields, inputs={k: [c.get(f) for f in fields] for k, c in aligned.items()},
                  signals=states, events=new, ranks=ranked, recovery=recovery, radar=radar, opened=opened, closed=closed)
     social, episodes = attention(db, state, at, rows, states)
+    frame['symbols'] = {c['id']: c.get('symbol') for c in coins[:100] if c['id'] in rows}
+    if social and social['hour']:
+        frame['socialKinds'] = {k: v['kind'] for k, v in social['hour']['signals'].items()}
     if episodes:
         frame['attention'] = episodes
     head = append(db, at, frame)

@@ -68,8 +68,8 @@ def context_summary(data, now):
             f"CoinGecko votes {len(covered)}/5 ({', '.join(covered) or 'unavailable'}).")
 
 
-def verify(timeout=900, interval=30, research=False, radar=False, observatory=False, social=False):
-    observatory = observatory or social
+def verify(timeout=900, interval=30, research=False, radar=False, observatory=False, social=False, bubbles=False):
+    observatory = observatory or social or bubbles
     radar = radar or observatory
     research = research or radar
     deadline = time.monotonic() + timeout
@@ -117,6 +117,11 @@ def verify(timeout=900, interval=30, research=False, radar=False, observatory=Fa
                 obs = last['observatory']
                 print(f"Observatory v1: {len(obs['points'])} participation readings, "
                       f"{len(obs['memory'])} current asset contexts, {len(obs['reliability'])} signal groups.")
+            if bubbles:
+                frames = [h for h in last['radar']['hours'] if len(h.get('bubbles', [])) >= 2]
+                if not frames:
+                    raise CollectionError('Missing hourly bubble snapshots')
+                print(f"Bubble replay: {len(frames)}/24 hours, latest observation {frames[0]['at']}.")
             if social:
                 hour = last.get('social', {}).get('hour')
                 print(f"Bluesky: {hour['progress']}/24 reference hours, covered={hour['covered']}, "
@@ -131,6 +136,7 @@ def verify(timeout=900, interval=30, research=False, radar=False, observatory=Fa
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--bubbles', action='store_true', help='Require archived market observations for Bubbles')
     parser.add_argument('--social', action='store_true', help='Require current Bluesky handoff and Observatory')
     parser.add_argument('--observatory', action='store_true', help='Require Observatory, Radar and Research updates')
     parser.add_argument('--radar', action='store_true', help='Require the research ledger and radar on each collection')
@@ -138,7 +144,7 @@ if __name__ == '__main__':
     parser.add_argument('--sentiment', action='store_true', help='Report daily coverage independently from market health')
     args = parser.parse_args()
     try:
-        snapshot = verify(research=args.research, radar=args.radar, observatory=args.observatory, social=args.social)
+        snapshot = verify(research=args.research, radar=args.radar, observatory=args.observatory, social=args.social, bubbles=args.bubbles)
         if args.sentiment:
             print(context_summary(snapshot, time.time()))
     except Exception as error:

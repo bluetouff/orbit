@@ -4,6 +4,7 @@ import datetime as dt
 import hashlib
 import json
 import math
+import re
 from statistics import median, quantiles
 import zlib
 
@@ -231,6 +232,43 @@ def digest_text(day, totals, close):
     return dict(fr=' '.join(fr), en=' '.join(en))
 
 
+def bubble_rows(frame):
+    """Project dated 24h observations only. Never resolve a historical ID against today's market."""
+    fields = frame.get('fields', [])
+    inputs = frame.get('inputs', {})
+    if MOVE not in fields or 'last_updated' not in fields or BTC not in inputs:
+        return []
+    i, j = fields.index(MOVE), fields.index('last_updated')
+    at = frame['at']
+    btc = timestamp(inputs[BTC][j])
+    if btc is None or not 0 <= at-btc <= MAX_GAP or inputs[BTC][i] is None or inputs[BTC][i] <= -100:
+        return []
+    wave = (frame.get('radar') or {}).get('wave') or {}
+    quality = (frame.get('observatory') or {}).get('quality', {})
+    reversals = {}
+    for hit in wave.get('hits', []):
+        key = hit['id']
+        if hit['status'] == 'failed':
+            reversals[key] = 'failed'
+        elif hit['status'] == 'live' and quality.get(key, {}).get('phase') in ('confirmed', 'weakening'):
+            reversals[key] = quality[key]['phase']
+    rows = []
+    for key in frame.get('universe', [])[:100]:
+        if key not in inputs:
+            continue
+        row = inputs[key]
+        observed, move = timestamp(row[j]), row[i]
+        if (observed is None or not 0 <= at-observed <= MAX_GAP or abs(btc-observed) > 60
+                or type(move) not in (int, float) or not math.isfinite(move) or move < -100):
+            continue
+        symbol = frame.get('symbols', {}).get(key)
+        if not isinstance(symbol, str) or not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9._-]{0,19}', symbol):
+            symbol = None
+        social = frame.get('socialKinds', frame.get('attention', {})).get(key)
+        rows.append([key, symbol, move, iso(observed), reversals.get(key), social])
+    return rows if len(rows) >= 2 and any(r[0] == BTC for r in rows) else []
+
+
 def publish(db, at, current, previous, seals):
     """Keep finalized summaries independent of the current ranking and watchlists."""
     cached = {r['day']:r for r in previous.get('reports', [])}
@@ -250,6 +288,12 @@ def publish(db, at, current, previous, seals):
     for hour in range(int(at//HOUR)-1, int(at//HOUR)-25, -1):
         snapshot = existing.get(hour) or last_market(db, hour*HOUR, (hour+1)*HOUR)
         if snapshot:
+            if 'bubbles' not in snapshot:
+                row = db.execute('SELECT * FROM ledger WHERE seq=?', (snapshot['seq'],)).fetchone()
+                if not row or row[3] != snapshot['hash']:
+                    raise ValueError('Hourly archive mismatch')
+                frame = unpack(row)
+                snapshot = dict(snapshot, bubbles=bubble_rows(frame) if snapshot['market'] else [])
             hours.append(snapshot)
     today = json.loads(db.execute("SELECT body FROM meta WHERE name='utc_day'").fetchone()[0])
     now = {**current, 'at':iso(at), 'wave':wave_counts(current['wave'])}

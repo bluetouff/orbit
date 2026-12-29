@@ -103,3 +103,55 @@ test('a dense moving field stays inside the lane with clear targets',()=>{
   assert.equal(nodes[0].y,packed[0].y);
   assert.ok(nodes.some((n,i)=>Math.hypot(n.x-packed[i].x,n.y-packed[i].y)>10));
 });
+
+test('independent agreement, conflicts, prior failures and duplication',()=>{
+  const base={events:[],turn:{phase:'recovering'}};
+  assert.ok(B.classify({...base,reversal:'confirmed'}).aligned);
+  assert.ok(B.classify({...base,reversal:'weakening'}).split);
+  assert.ok(B.classify({...base,social:{kind:'cooling'}}).split);
+  const old=B.classify({...base,reversal:'failed'});
+  assert.ok(old.single&&!old.split&&!old.aligned&&old.fragile);
+  assert.equal(old.cue,'recovering');
+  const triple=B.classify({events:[{kind:'price'},{kind:'activity'},{kind:'divergence',pattern:'heavyRise'}]});
+  assert.ok(triple.single&&!triple.aligned);
+  assert.ok(B.classify({...base,social:{kind:'awakening'}}).single);
+  assert.equal(B.classify({events:[]}).single,false);
+});
+
+const replayAt=Date.parse('2026-01-03T08:00:00Z');
+function replayFrame(offset=1){
+  const at=new Date(replayAt-offset*3600000).toISOString();
+  return {at,market:{btc:10},active:{recovering:['old-id'],heavyRise:['old-id'],volume:['old-id']},
+    bubbles:[['bitcoin','btc',10,at,null,null],['old-id',null,5,at,'confirmed',null],['solana','sol',20,at,null,'awakening']]};
+}
+test('hourly replay uses dated IDs and compounded BTC returns without any live quote',()=>{
+  const a=B.archive(replayFrame());
+  assert.equal(a.entries[0].coin.symbol,'old-id');
+  assert.equal(a.entries[0].side,'behind');
+  assert.ok(Math.abs(a.entries[0].btc-100*(105/110-1))<1e-8);
+  assert.equal(a.entries[1].social.kind,'awakening');
+  assert.equal(a.entries[0].events.length,2);
+  assert.equal(a.entries[1].side,'ahead');
+  const slots=B.timeline({observed:new Date(replayAt).toISOString(),radar:{hours:[replayFrame(1),replayFrame(3),replayFrame(25)]}});
+  assert.equal(slots.length,24);
+  assert.equal(slots.filter(x=>x.record).length,2);
+  assert.equal(slots[22].record,null);
+  assert.ok(slots[23].record);
+});
+test('replay rejects broken or ambiguous dates, foreign fields and malformed data',()=>{
+  for(const mutate of [f=>f.bubbles.shift(),f=>f.bubbles.push(f.bubbles[0]),f=>f.bubbles[0][2]=-100,
+    f=>f.bubbles[1][2]=Infinity,f=>f.bubbles[1][3]=new Date(replayAt).toISOString(),
+    f=>f.bubbles[1][3]=new Date(replayAt-3661000).toISOString(),f=>f.bubbles[1][1]='<svg>',
+    f=>f.bubbles[1][5]='unknown',f=>f.bubbles[1][4]='unknown',f=>f.bubbles[1].push('extra')]){
+    const f=replayFrame();mutate(f);assert.equal(B.archive(f),null);
+  }
+  assert.equal(B.archive({}),null);
+});
+test('new detections need a comparable observation of the same ID',()=>{
+  const a=B.archive(replayFrame()).entries;
+  const b=B.archive(replayFrame(2)).entries;
+  b[0].reversal=null;
+  B.mark(a,b);assert.ok(a[0].fresh);assert.equal(a[1].fresh,false);
+  B.mark(a,null);assert.ok(a.every(x=>!x.fresh));
+  B.mark(a,[b[1]]);assert.ok(a.every(x=>!x.fresh));
+});

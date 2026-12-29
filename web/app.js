@@ -62,6 +62,11 @@ const compactLinks=matchMedia('(max-width:1439px)'),wideBar=matchMedia('(min-wid
 function placeInsights(){
   const section=document.querySelector('.map-section'),brief=$('orbitBrief');
   const bubbles=section.classList.contains('bubble-mode');
+  for(const [key,short] of [['radar','Radar'],['risk','Risk'],['journal','Results'],['research','Research']]){
+    const link=section.querySelector('[data-insight="'+key+'"]');
+    link.title=t(insightLabels[key]);link.setAttribute('aria-label',link.title);
+    link.lastChild.textContent=t(bubbles?short:insightLabels[key]);
+  }
   if(bubbles&&section.lastElementChild!==brief)section.append(brief);
   if(!bubbles&&section.firstElementChild!==brief)section.prepend(brief);
   const links=section.querySelector('.insight-links'),strip=section.querySelector('.insight-strip');
@@ -117,7 +122,7 @@ function render(){
   document.querySelectorAll('[data-layout]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.layout===state.settings.layout)));
   $('sortSelect').value=state.settings.sort;$('referenceSelect').value=state.settings.reference;
   $('signalsToggle').setAttribute('aria-expanded',String(state.settings.signalsOpen));
-  $('signalsToggleLabel').textContent=t('Signals');
+  $('signalsToggleLabel').textContent=t(bubbleMode?'Thresholds':'Signals');
   $('closeSignals').title=t('Hide signals');
   $('closeSignals').setAttribute('aria-label',$('closeSignals').title);
   $('mapTitle').textContent=t(state.onboarding?(state.selected.size?'Your selection':'Market preview'):state.view==='market'?'Crypto market':'Watchlist');
@@ -205,7 +210,7 @@ function renderSignals(){
   items.sort((a,b)=>b.event.score-a.event.score||a.c.id.localeCompare(b.c.id));
   $('signalCount').textContent=items.length;$('panelCount').textContent=items.length;
   $('signalsPanel').querySelector('.eyebrow').textContent=t(state.view==='market'?'In the top 100':'In your watchlist');
-  $('signalsTitle').firstChild.textContent=t('Signals')+' ';
+  $('signalsTitle').firstChild.textContent=t(state.settings.layout==='bubbles'?'Thresholds':'Signals')+' ';
   $('signalContext').textContent=t('{period} · {n} reference assets',{period:t(periods[state.settings.tf]),n:analysis.price.n})+' · USD';
   const container=$('signalList'),focused=container.contains(document.activeElement)?document.activeElement.dataset.signal:null;container.replaceChildren();
   if(!items.length){
@@ -384,6 +389,12 @@ function signalGauge(reading,compact=false){
 function renderAssetSignals(c){
   const result=eventsFor(c),section=el('section','asset-signals'),summary=el('div','signal-summary');
   summary.append(el('h3','',result?.available?(result.events.length?t(result.events.length>1?'{n} signals detected':'{n} signal detected',{n:result.events.length}):'No thresholds crossed'):'Signals unavailable'),el('span','',state.settings.tf.toUpperCase()));
+  const detail=OrbitBubbles.detail(c.id);
+  if(detail){
+    const reason=el('div','bubble-reason');
+    reason.append(el('b','',detail.label,false),el('span','',detail.reasons.join(' · '),false));
+    section.append(reason);
+  }
   section.append(summary);
   const attention=socialSignal(c);
   if(attention)section.append(el('p','social-reading','Bluesky · '+socialLabel(attention),false));

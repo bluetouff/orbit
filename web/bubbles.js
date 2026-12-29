@@ -113,8 +113,155 @@ const OrbitBubbles=(()=>{
   }
 
   const titles={ahead:'Ahead of BTC',behind:'Behind BTC',level:'Level with BTC',unknown:'No BTC comparison'};
-  const signals={confirmed:'Confirmed rebound',failed:'False start',pattern:'Price × activity',anomaly:'Anomaly'};
+  const signals={confirmed:'Confirmed rebound',failed:'Past false start',weakening:'Weakening',pattern:'Price × activity',anomaly:'Anomaly'};
   const turns={recovering:'↗',fading:'↘'};
+  const HOUR=3600000;
+  const core=typeof module==='object'&&module.exports?require('./core.js'):OrbitCore;
+  let liveItems=new Map();
+  function detail(id){
+    const x=liveItems.get(id);
+    if(!x?.cue)return null;
+    const label=t(classes[x.aligned?'aligned':x.split?'split':'single']);
+    const reasons=[x.turn&&t(core.ROTATIONS[x.turn.phase]),x.reversal&&t(signals[x.reversal]),
+      ...x.events.map(e=>t(e.label)),x.social&&t(core.SOCIAL[x.social.kind])].filter(Boolean);
+    if(x.fresh)reasons.push(t('Compared with {date}',{date:date(x.compared)}));
+    return {label,reasons};
+  }
+  const classes={fresh:'New',aligned:'Convergence',split:'Divergence',fragile:'Fragile',single:'Isolated'};
+  const cues={recovering:'Recovery',fading:'Losing ground',confirmed:'Confirmed',failed:'Past false start',
+    weakening:'Weakening',pattern:'Price × activity',anomaly:'Anomaly',volume:'Turnover',social:'Bluesky',
+    heavyRise:'Active rally',thinRise:'Thin rally',heavyFall:'Active fall',busyFlat:'Flat price'};
+  const socialIDs=new Set(['bitcoin','ethereum','solana','chainlink','bittensor','ripple','dogecoin','cardano','aave','uniswap']);
+  const socialKinds=['concentrated','cooling','awakening','recovery','overheat','divergence'];
+  function classify(item){
+    const phase=item.turn?.phase,hit=item.reversal,attention=item.social?.kind;
+    const pattern=item.events.find(e=>e.pattern)?.pattern;
+    const activity=item.events.some(e=>e.kind==='activity');
+    // Count each family once. Neither an earlier failed crossing nor social
+    // attention by itself supplies a direction for today's move.
+    const positive=[phase==='recovering',hit==='confirmed',pattern==='heavyRise'].filter(Boolean).length;
+    const negative=[phase==='fading',hit==='weakening',pattern==='heavyFall'].filter(Boolean).length;
+    const thin=pattern==='thinRise'||attention==='cooling';
+    const split=!!(positive&&negative||positive&&thin||pattern==='thinRise'||attention==='divergence');
+    const aligned=!split&&(positive>1||negative>1);
+    const fragile=!!(negative||thin||attention==='concentrated'||hit==='failed');
+    const cue=(hit!=='failed'&&hit)||phase||pattern||(activity?'volume':item.ring)||attention&&'social'||hit;
+    const price=item.events.find(e=>e.kind==='price');
+    const signals=[phase,hit,pattern,activity&&'volume',attention,price?.label].filter(Boolean);
+    return {cue,signals,aligned,split,fragile,single:!!cue&&!split&&!aligned};
+  }
+  function mark(items,prior,compared){
+    const previous=new Map(prior?.map(x=>[x.coin.id,classify(x)])||[]);
+    for(const x of items){
+      Object.assign(x,classify(x));
+      const old=previous.get(x.coin.id);
+      x.fresh=!!old&&x.signals.some(k=>!old.signals.includes(k));
+      x.compared=x.fresh?compared:null;
+    }
+    return items;
+  }
+  function archive(frame){
+    const rows=frame?.bubbles,benchmark=frame?.market?.btc,at=core.time(frame?.at);
+    if(!Array.isArray(rows)||!rows.length||rows.length>100||!Number.isFinite(benchmark)||benchmark<=-100||
+       !Number.isFinite(at)||!frame.active||typeof frame.active!=='object')return null;
+    const btc=rows.find(r=>Array.isArray(r)&&r[0]==='bitcoin');
+    if(!btc||btc[2]!==benchmark)return null;
+    const reference=core.time(btc[3]),seen=new Set(),entries=[];
+    const idPattern=/^[a-z0-9][a-z0-9._-]{0,79}$/i;
+    for(const row of rows){
+      if(!Array.isArray(row)||row.length!==6)return null;
+      const [id,symbol,usd,stamp,reversal,social]=row,when=core.time(stamp);
+      if(typeof id!=='string'||!idPattern.test(id)||seen.has(id)||!Number.isFinite(usd)||usd< -100
+         ||symbol!==null&&(typeof symbol!=='string'||symbol.length>20||!idPattern.test(symbol))
+         ||typeof stamp!=='string'||!/(Z|\+00:00)$/.test(stamp)||!Number.isFinite(when)||when>at||at-when>600000
+         ||Math.abs(when-reference)>60000||![null,'confirmed','failed','weakening'].includes(reversal)
+         ||social!==null&&(!socialIDs.has(id)||!socialKinds.includes(social)))return null;
+      seen.add(id);
+      if(id==='bitcoin'){if(reversal||social==='recovery')return null;continue;}
+      const active=key=>Array.isArray(frame.active[key])&&frame.active[key].includes(id);
+      const phase=['recovering','fading'].find(active);
+      const pattern=['heavyRise','heavyFall','thinRise','busyFlat'].find(active);
+      const events=[];
+      if(active('high-24h')||active('low-24h'))events.push({kind:'price',label:active('high-24h')?'Above the mean':'Below the mean'});
+      if(active('volume'))events.push({kind:'activity',label:'Unusual turnover'});
+      if(pattern)events.push({kind:'divergence',pattern,label:cues[pattern]});
+      const relative=100*((100+usd)/(100+benchmark)-1);
+      if(!Number.isFinite(relative))return null;
+      entries.push({coin:{id,name:id,symbol:symbol||id,has_logo:false},archived:stamp,
+        usd,value:usd,metric:Math.abs(usd),...compare(usd,{dated:true,value:relative}),events,
+        ring:pattern?'pattern':events.length?'anomaly':null,turn:phase?{phase}:null,
+        reversal,social:social?{kind:social}:null});
+    }
+    return entries.length?{entries,benchmark,frame}:null;
+  }
+  function timeline(research){
+    const latest=Math.floor(Date.parse(research?.observed)/HOUR);
+    const slots=Array.from({length:24},(_,i)=>({start:(latest-24+i)*HOUR,record:null}));
+    if(Number.isFinite(latest))for(const frame of research?.radar?.hours||[]){
+      const index=Math.floor(Date.parse(frame.at)/HOUR)-latest+24;
+      if(slots[index])slots[index].record=archive(frame);
+    }
+    return slots;
+  }
+  let mode='market',slots=[],index=0,playing=0,previousStamp=null;
+  function stopReplay(){
+    clearInterval(playing);playing=0;
+    $('replayRun').textContent=t('Play');
+  }
+  function seek(n){
+    index=Math.max(0,Math.min(23,n));
+    render(filteredCoins());
+  }
+  function switchMode(next){
+    stopReplay();
+    if(next==='replay'){
+      slots=timeline(historical()?.research);
+      index=slots.findIndex(s=>s.record);
+      if(index<0)return;
+    }
+    isolated='';mode=next;
+    render(filteredCoins());
+  }
+  function installReplay(){
+    document.querySelectorAll('[data-bmode]').forEach(b=>b.addEventListener('click',()=>switchMode(b.dataset.bmode)));
+    $('replayExit').addEventListener('click',()=>switchMode('market'));
+    $('replaySeek').addEventListener('input',e=>{stopReplay();seek(Number(e.target.value));});
+    $('replayRun').addEventListener('click',()=>{
+      if(playing){stopReplay();return;}
+      if(index===23)seek(0);
+      $('replayRun').textContent=t('Pause');
+      playing=setInterval(()=>{
+        seek(index+1);
+        if(index===23)stopReplay();
+      },1800);
+    });
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)stopReplay();});
+    document.addEventListener('toggle',e=>{if(e.target.matches?.('dialog[open]'))stopReplay();},true);
+  }
+  function replayControls(research){
+    const replay=mode==='replay';
+    $('replayRun').textContent=t(playing?'Pause':'Play');
+    $('bubbleView').dataset.mode=mode;
+    $('bubbleReplay').hidden=!replay;
+    document.querySelectorAll('[data-bmode]').forEach(b=>{
+      b.setAttribute('aria-pressed',String(b.dataset.bmode===mode));
+      if(b.dataset.bmode==='replay'){
+        b.disabled=!replay&&!research?.radar?.hours.some(h=>archive(h));
+        b.title=t(b.disabled?'Hourly replay unavailable':'Replay the last 24 closed hours');
+      }
+    });
+    if(!replay)return;
+    const slot=slots[index],frame=slot.record?.frame;
+    const stamp=frame?date(frame.at):date(new Date(slot.start).toISOString())+' · '+t('No observation');
+    $('replayDate').textContent=stamp;
+    $('replaySeek').value=index;
+    $('replaySeek').setAttribute('aria-valuetext',stamp);
+    const leader=frame?.sectors.find(s=>s.rank===1);
+    const parts=[t('Archive · top 100 · 24H USD'),stamp];
+    if(leader)parts.push(t('Leading basket')+' · '+t(OrbitRadar.names[leader.key])+' '+percent(leader.now)+' BTC');
+    if(frame)parts.push(t('{n}/24 hours available',{n:slots.filter(s=>s.record).length}));
+    $('bubbleReadout').textContent=parts.join('   ·   ');
+  }
   function rotationText(r){
     return t('Against BTC · first six days {first} → last 24h {day}',{first:percent(r.first),day:percent(r.day)});
   }
@@ -148,6 +295,7 @@ const OrbitBubbles=(()=>{
     for(const hit of research?.radar?.wave?.hits||[]){
       if(hit.status==='failed')flags.set(hit.id,'failed');
       else if(hit.status==='live'&&research.observatory?.quality?.[hit.id]?.phase==='confirmed')flags.set(hit.id,'confirmed');
+      else if(hit.status==='live'&&research.observatory?.quality?.[hit.id]?.phase==='weakening')flags.set(hit.id,'weakening');
     }
     return flags;
   }
@@ -181,7 +329,7 @@ const OrbitBubbles=(()=>{
   }
   function motion(){
     const enabled=state.settings.bubbleMotion&&(!reduce.matches||explicitPlay);
-    const ready=state.analysis?.current&&!state.error&&fields.every(f=>f.nodes)&&
+    const ready=mode!=='replay'&&state.analysis?.current&&!state.error&&fields.every(f=>f.nodes)&&
       fields.some(f=>f.nodes.some(n=>n.current));
     const running=Boolean(enabled&&ready&&visible&&!document.hidden&&!document.querySelector('dialog[open]'));
     const control=$('bubbleMotion');
@@ -194,9 +342,13 @@ const OrbitBubbles=(()=>{
     $('bubbleView').dataset.moving=String(running);
     if(!running){
       cancelAnimationFrame(motionFrame);motionFrame=lastTick=0;
+      if(!enabled||document.hidden||document.querySelector('dialog[open]')){
+        for(const a of $('bubbleFields').getAnimations({subtree:true}))if(!a.animationName)a.cancel();
+      }
     }else if(!motionFrame)motionFrame=requestAnimationFrame(tick);
   }
   function install(){
+    installReplay();
     reduce=matchMedia('(prefers-reduced-motion: reduce)');
     reduce.addEventListener('change',()=>{explicitPlay=false;motion();});
     $('bubbleMotion').addEventListener('click',()=>{
@@ -213,6 +365,22 @@ const OrbitBubbles=(()=>{
     cancelAnimationFrame(frame);
     frame=requestAnimationFrame(position);
   }
+  function transition(b,seed){
+    if(!seed?.advanced||!state.settings.bubbleMotion||reduce.matches||document.hidden||state.error||
+       document.querySelector('dialog[open]'))return;
+    if(seed.side!==b.dataset.side&&[seed.side,b.dataset.side].every(x=>x==='ahead'||x==='behind')){
+      const rect=b.getBoundingClientRect();
+      const dx=seed.cx-rect.x-rect.width/2,dy=seed.cy-rect.y-rect.height/2;
+      b.animate([{transform:'translate('+dx+'px,'+dy+'px)'},{transform:'translate(0,0)'}],
+        {duration:750,easing:'cubic-bezier(.22,.7,.25,1)'});
+    }
+    if(seed.signals!==b.dataset.signals){
+      const old=seed.signals.split(' ');
+      const added=b.dataset.signals&&b.dataset.signals.split(' ').some(k=>!old.includes(k));
+      b.animate(added?[{scale:'.92'},{scale:'1.06'},{scale:'1'}]:
+        [{filter:'brightness(1.45)'},{filter:'brightness(1)'}],{duration:850,easing:'ease-out'});
+    }
+  }
   function position(){
     if(!fields.length)return;
     const sizes=fields.map(f=>({w:f.box.clientWidth,h:f.box.clientHeight,weights:f.weights,seeds:f.seeds}));
@@ -224,6 +392,7 @@ const OrbitBubbles=(()=>{
       f.nodes=group.map((p,j)=>{
         const b=f.buttons[j],d=Math.max(1,2*p.r-Math.min(6,p.r*.18));
         b.dataset.size=d>=98?'large':d>=53?'normal':'small';
+        b.classList.toggle('has-caption',!!b.dataset.cue&&d>=146);
         b.style.width=b.style.height=d+'px';
         const angle=(j+1)*2.39996,cruise=11+(j*7%9);
         const seed=f.seeds[j];
@@ -233,6 +402,10 @@ const OrbitBubbles=(()=>{
         return node;
       });
     });
+    for(const f of fields){
+      f.nodes.forEach((node,i)=>transition(node.button,f.seeds[i]));
+      f.seeds=[];
+    }
     motion();
     const active=document.activeElement;
     if(active?.classList.contains('orbit-bubble'))tooltip(active);
@@ -277,39 +450,66 @@ const OrbitBubbles=(()=>{
     return Math.min(max,100*space/ruler.measureText(text).width)+'cqi';
   }
   function makeButton(item,small=false){
-    const {coin,usd,btc,value,side,events,ring,reversal,turn}=item;
-    const b=button('',small?'bubble-chip':'orbit-bubble',()=>{hide();openAsset(coin.id);});
+    const {coin,usd,btc,value,side,events,ring,reversal,turn,archived}=item;
+    const label=[archived&&coin.name===coin.symbol?coin.name:coin.name+' ('+coin.symbol.toUpperCase()+')',t(archived?'24H':state.settings.tf.toUpperCase()),
+      percent(usd)+' USD',btc===null?t(titles.unknown):percent(btc)+' BTC'];
+    const b=button('',small?'bubble-chip':'orbit-bubble',()=>{
+      hide();
+      if(archived){
+        stopReplay();
+        $('bubbleReadout').textContent=label.join(' · ');
+      }else openAsset(coin.id);
+    });
     b.dataset.bubble=coin.id;
     b.dataset.side=side;
     b.dataset.current=String(value!==null);
-    const label=[coin.name+' ('+coin.symbol.toUpperCase()+')',t(state.settings.tf.toUpperCase()),percent(usd)+' USD',btc===null?t(titles.unknown):percent(btc)+' BTC'];
-    if(state.settings.metric!=='perf')label.push(t(state.settings.metric==='market_cap'?'Market cap':'Volume')+' '+big(item.metric));
+    b.dataset.signals=item.signals.join(' ');
+    if(archived)label.unshift(t('Archive'),date(archived));
+    else if(state.settings.metric!=='perf')label.push(t(state.settings.metric==='market_cap'?'Market cap':'Volume')+' '+big(item.metric));
     if(item.social){
-      label.push('Bluesky',socialLabel(item.social));
+      label.push('Bluesky',archived?t(C.SOCIAL[item.social.kind]):socialLabel(item.social));
       b.dataset.social=item.social.kind;
     }
-    if(reversal)label.push(t(signals[reversal]));
-    if(turn)label.push(t(C.ROTATIONS[turn.phase]),rotationText(turn));
+    if(reversal)label.push(t(reversal==='failed'?'Past false start':signals[reversal]));
+    if(turn){
+      label.push(t(C.ROTATIONS[turn.phase]));
+      if(!archived)label.push(rotationText(turn));
+    }
     label.push(...events.map(e=>t(e.label)));
+    if(item.cue){
+      b.dataset.cue=item.cue;
+      b.dataset.match=item.aligned?'aligned':item.split?'split':'single';
+      label.push(t(classes[b.dataset.match]));
+    }
+    if(item.fresh){b.dataset.fresh='true';label.push(t('New'),t('Compared with {date}',{date:date(item.compared)}));}
     b.setAttribute('aria-label',label.join(' · '));
     if(small){
       b.title=label.join(' · ');
       b.textContent=coin.symbol.toUpperCase()+' '+percent(value);
       return b;
     }
-    if(item.social)b.append(el('span','bubble-dots'));
     b.tabIndex=-1;
     b.dataset.tone=value===null?'missing':value>0?'up':value<0?'down':'flat';
     if(ring)b.dataset.signalRing=isolated==='anomaly'?'anomaly':ring;
     if(reversal){
       b.dataset.reversal=reversal;
-      b.append(el('span','bubble-badge',reversal==='confirmed'?'✓':'×',false));
+      b.append(el('span','bubble-badge',reversal==='confirmed'?'✓':reversal==='failed'?'×':'↓',false));
     }
     if(turn){
       b.dataset.turn=turn.phase;
       b.append(el('span','bubble-arrow',turns[turn.phase],false));
     }
-    if(item.featured||reversal||ring)b.append(el('span','bubble-orbit'));
+    if(item.cue){
+      const orbit=el('span','bubble-halo');
+      orbit.setAttribute('aria-hidden','true');
+      b.append(orbit);
+      if(!turn&&!reversal&&!item.social){
+        b.append(el('span','bubble-glyph',item.cue==='anomaly'?'!':'≋',false));
+      }
+    }
+    if(item.social){
+      b.append(el('span','bubble-dots'),el('span','bubble-orbit'));
+    }
     const symbol=coin.symbol.toUpperCase(),amount=value===null?'−':percent(value);
     const name=el('b','bubble-name',symbol,false);
     const change=el('span','bubble-return',amount,false);
@@ -317,6 +517,13 @@ const OrbitBubbles=(()=>{
     b.style.setProperty('--ticker-fit',fitText(symbol,750,31,86));
     b.style.setProperty('--return-fit',fitText(amount,600,18,76));
     b.append(name,change);
+    if(item.cue){
+      const key=item.aligned?'Convergence':item.split?'Divergence':cues[item.cue];
+      const text=t(key).toLocaleUpperCase(locale());
+      const tag=el('span','bubble-caption',text,false);
+      tag.style.setProperty('--caption-fit',fitText(text,700,10,64));
+      b.append(tag);
+    }
     b.addEventListener('keydown',navigate);
     b.addEventListener('pointerenter',e=>{if(e.pointerType!=='touch'){hovered=b;tooltip(b);}});
     b.addEventListener('pointerleave',()=>{if(hovered===b)hovered=null;hide();});
@@ -338,22 +545,26 @@ const OrbitBubbles=(()=>{
     const root=$('bubbleView');
     root.hidden=!coins.length;
     if(!coins.length){
-      if(fields.length){fields=[];$('bubbleFields').replaceChildren();$('bubbleOthers').replaceChildren();hide();}
-      if(signature){hovered=null;motion();}
-      signature=scope='';isolated='';return;
+      liveItems.clear();stopReplay();mode='market';root.dataset.mode=mode;slots=[];previousStamp=null;
+      fields=[];$('bubbleFields').replaceChildren();$('bubbleOthers').replaceChildren();hide();
+      signature=scope='';isolated='';hovered=null;motion();return;
     }
+    const research=state.error?null:historical()?.research;
     const {tf,metric,base,filter,reference}=state.settings;
-    const key=[state.view,tf,metric,base,filter,reference].join('/');
+    const replay=mode==='replay';
+    replayControls(research);
+    const record=replay?slots[index]?.record:null;
+    const key=replay?'replay':[mode,state.view,tf,metric,base,filter,reference].join('/');
     if(scope!==key)isolated='';
-    const bitcoin=byId('bitcoin'),benchmark=bitcoin?currentReturn(bitcoin):null;
-    const hour=tf==='24h'?attentionHour():null,btcSocial=socialSignal(bitcoin,hour);
-    const flags=reversals(state.error?null:historical()?.research,tf);
-    const entries=coins.map(coin=>{
+    const bitcoin=byId('bitcoin'),benchmark=replay?record?.benchmark:bitcoin?currentReturn(bitcoin):null;
+    const hour=!replay&&tf==='24h'?attentionHour():null,btcSocial=socialSignal(bitcoin,hour);
+    const flags=reversals(research,tf);
+    const entries=replay?(record?.entries||[]):coins.map(coin=>{
       const a=eventsFor(coin),usd=currentReturn(coin);
       const relative=compare(usd,a?.relativeBTC);
       const value=base==='USD'?usd:relative.btc;
       const magnitude=metric==='perf'?Math.abs(value??0):C.quoteState(state.snapshot,coin).usable?coin[metric]:null;
-      const events=coin.id!=='bitcoin'&&Number.isFinite(usd)&&a?a.events:[];
+      const events=!state.error&&coin.id!=='bitcoin'&&Number.isFinite(usd)&&a?a.events:[];
       const ring=events.length?(a.divergence!=null?'pattern':'anomaly'):null;
       const reversal=relative.btc!==null&&(reference==='all'||!C.referenceGroup(coin.id))?flags.get(coin.id):null;
       const rotation=a?.rotation;
@@ -362,39 +573,51 @@ const OrbitBubbles=(()=>{
       const social=coin.id!=='bitcoin'&&Number.isFinite(usd)?socialSignal(coin,hour):null;
       return {coin,usd,...relative,value,metric:magnitude,events,ring,reversal,turn,social};
     });
-    const choices={opposite:entries.filter(e=>e.opposite),social:entries.filter(e=>e.social)};
+    const stamp=C.time(replay?record?.frame.at:state.snapshot?.status?.coingecko_markets?.fetched_at);
+    const prior=replay?slots[index-1]?.record:tf==='24h'&&reference==='all'?
+      archive(research?.radar?.hours[0]):null;
+    const delta=prior?stamp-C.time(prior.frame.at):null;
+    const adjacent=prior&&Math.floor(stamp/HOUR)===Math.floor(C.time(prior.frame.at)/HOUR)+1;
+    mark(entries,adjacent&&delta>0&&delta<=HOUR+600000?prior.entries:null,prior?.frame.at);
+    liveItems=new Map(replay?[]:entries.map(x=>[x.coin.id,x]));
+    const pool=mode==='signals'?entries.filter(x=>x.cue):entries;
+    const choices={opposite:pool.filter(e=>e.opposite),social:pool.filter(e=>e.social)};
+    for(const kind of Object.keys(classes))choices[kind]=pool.filter(x=>x[kind]);
     for(const kind of Object.keys(signals)){
-      choices[kind]=entries.filter(x=>x.reversal===kind||x.ring===kind||
+      choices[kind]=pool.filter(x=>x.reversal===kind||x.ring===kind||
         kind==='anomaly'&&x.events.some(e=>e.kind!=='divergence'));
     }
-    for(const phase of Object.keys(turns))choices[phase]=entries.filter(x=>x.turn?.phase===phase);
+    for(const phase of Object.keys(turns))choices[phase]=pool.filter(x=>x.turn?.phase===phase);
     if(!choices[isolated]?.length)isolated='';
-    const next=JSON.stringify([key,state.error,state.analysis?.current,OrbitI18n.language,isolated,benchmark,bitcoin?.has_logo,btcSocial,
-      entries.map(x=>[x.coin.id,x.coin.symbol,x.coin.name,x.coin.has_logo,x.usd,x.btc,x.metric,x.social,x.reversal,x.ring,x.turn?.phase,x.turn?.first,x.turn?.day,x.events.map(e=>e.label)])]);
+    const next=JSON.stringify([key,stamp,replay?index:null,state.error,OrbitI18n.language,isolated,benchmark,bitcoin?.has_logo,btcSocial,
+      entries.map(x=>[x.coin.id,x.coin.symbol,x.coin.name,x.coin.has_logo,x.usd,x.btc,x.metric,x.social,x.signals,x.fresh,x.turn?.first,x.turn?.day,x.events.map(e=>e.label)])]);
     if(signature===next){motion();return;}
-    // Keep an asset near its previous position across successive market snapshots.
     const previous=new Map();
+    const advanced=previousStamp!==null&&stamp>previousStamp&&stamp-previousStamp<=(replay?HOUR+600000:600000);
     if(scope===key&&lastFilter===isolated)for(const f of fields)for(const n of f.nodes||[]){
-      previous.set(n.button.dataset.bubble,{x:n.x/f.w,y:n.y/f.h,vx:n.vx,vy:n.vy});
+      const b=n.button,rect=b.getBoundingClientRect();
+      previous.set(b.dataset.bubble,{x:n.x/f.w,y:n.y/f.h,vx:n.vx,vy:n.vy,
+        cx:rect.x+rect.width/2,cy:rect.y+rect.height/2,side:b.dataset.side,
+        signals:b.dataset.signals,advanced});
     }
+    previousStamp=stamp;
     cancelAnimationFrame(motionFrame);motionFrame=lastTick=0;hovered=null;
     scope=key;lastFilter=isolated;signature=next;
     const active=document.activeElement?.dataset.bubble,selected=document.activeElement?.dataset.isolate;
     const ref=$('bubbleBenchmark');
-    ref.hidden=!bitcoin;
-    if(bitcoin){
+    ref.hidden=replay||!bitcoin;
+    if(!ref.hidden){
       ref.replaceChildren(coinImage(bitcoin),el('b','','BTC',false),el('span','',percent(benchmark)+' USD',false));
       const hint=btcSocial?'Bluesky · '+socialLabel(btcSocial):'';
       ref.title=hint;
       ref.classList.toggle('has-attention',!!btcSocial);
       if(btcSocial)ref.append(el('span','',C.SOCIAL[btcSocial.kind]));
       ref.setAttribute('aria-label',t('Bitcoin benchmark')+' · '+percent(benchmark)+' USD'+(hint?' · '+hint:''));
-
     }
     const focus=$('bubbleFocus');
     const n=choices.opposite.length;
-    focus.hidden=!n;
-    if(n){
+    focus.hidden=!n||replay;
+    if(!focus.hidden){
       const label=t(benchmark>0?'Up in USD, behind BTC':'Down in USD, ahead of BTC');
       focus.replaceChildren(el('b','',String(n),false),el('span','',label,false),
         el('span','bubble-short',benchmark>0?'USD ↑ < BTC':'USD ↓ > BTC',false),
@@ -402,8 +625,9 @@ const OrbitBubbles=(()=>{
       action(focus,'opposite',n+' '+label);
     }
     const legend=$('bubbleKey');legend.replaceChildren();
-    for(const [kind,title] of Object.entries({...signals,social:'Bluesky'})){
-      if(!choices[kind].length)continue;
+    const filters=replay?{}:{...classes,...signals,social:'Bluesky'};
+    for(const [kind,title] of Object.entries(filters)){
+      if(!choices[kind].length||kind==='single'&&mode!=='signals')continue;
       const b=button('','bubble-'+kind,toggle);
       b.dataset.isolate=kind;
       b.textContent=t(title)+' · '+choices[kind].length;
@@ -412,18 +636,26 @@ const OrbitBubbles=(()=>{
         b.textContent='Bluesky · '+item.coin.symbol.toUpperCase()+' · '+t(C.SOCIAL[item.social.kind]);
       }
       action(b,kind,b.textContent);
+      if(kind==='fresh')b.title+=' · '+t('Compared with {date}',{date:date(prior.frame.at)});
       legend.append(b);
       if(kind===selected)b.focus({preventScroll:true});
     }
-    rotationBar(choices,selected);
-    const filtered=choices[isolated]||entries,other=$('bubbleOthers'),areas=$('bubbleFields');
+    rotationBar(replay?{recovering:[],fading:[]}:choices,selected);
+    const filtered=choices[isolated]||pool,other=$('bubbleOthers'),areas=$('bubbleFields');
     const ranked=filtered.filter(x=>x.side==='ahead'||x.side==='behind');
     const others=filtered.filter(x=>x.coin.id!=='bitcoin');
     const shown=ranked.length?ranked:others.length?others:filtered;
     root.style.setProperty('--bubble-count',shown.length);
-    const scale=weights(shown.map(x=>x.metric),metric);
-    shown.forEach((item,i)=>item.weight=scale[i]);
+    const scale=weights(shown.map(x=>x.metric),replay?'perf':metric);
+    shown.forEach((item,i)=>item.weight=mode==='signals'?(item.aligned||item.split?1:.5)*(.75+.25*scale[i]):scale[i]);
     fields=[];areas.replaceChildren();other.replaceChildren();hide();
+    const readout=$('bubbleReadout');
+    readout.hidden=!replay&&mode!=='signals';
+    if(mode==='signals')readout.textContent=t('Signals only · larger bubbles show convergences and divergences.');
+    if(!shown.length){
+      areas.append(el('p','bubble-empty',replay?'No observation for this hour.':'No active signal in this selection.'));
+      other.hidden=true;motion();return;
+    }
     for(const side of ranked.length?['behind','ahead']:['level','unknown']){
       const items=shown.filter(x=>x.side===side);
       if(items.length)group(titles[side],items,previous);
@@ -439,6 +671,6 @@ const OrbitBubbles=(()=>{
     if(active)([...other.querySelectorAll('button')].find(b=>b.dataset.bubble===active)||target).focus({preventScroll:true});
     resize();
   }
-  return {render,toggle,install,weights,compare,reversals,pack,advance};
+  return {render,toggle,install,detail,weights,compare,reversals,pack,advance,classify,mark,archive,timeline};
 })();
 if(typeof module==='object'&&module.exports)module.exports=OrbitBubbles;
