@@ -82,9 +82,10 @@ FRED_KEY  = os.environ.get("FRED_API_KEY", "").strip()
 FRED_SERIES = {"us10y": "DGS10", "usd": "DTWEXBGS"}
 
 LOGO_HOSTS = {"assets.coingecko.com", "coin-images.coingecko.com"}
+LOGO_MAX_BYTES = 2_000_000
 # coin ids become logo filenames -> validate to block path traversal on write
-COIN_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}$", re.I)
-SYMBOL_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,19}$", re.I)
+COIN_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}$", re.I | re.ASCII)
+SYMBOL_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,19}$", re.I | re.ASCII)
 KEEP = ("id", "symbol", "name", "current_price", "market_cap", "total_volume",
         "market_cap_rank", "ath", "circulating_supply", "low_24h", "high_24h",
         "price_change_percentage_1h_in_currency", "price_change_percentage_24h_in_currency",
@@ -196,10 +197,13 @@ def rate_limit_path():
 
 def read_rate_limit():
     try:
-        fd = os.open(rate_limit_path(), os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(rate_limit_path(), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
         return {'retry_at': 0, 'failures': 0}
     with os.fdopen(fd, encoding='utf-8') as stream:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError('Invalid CoinGecko cooldown state')
         raw = stream.read(4097)
     if len(raw) > 4096:
         raise ValueError('Invalid CoinGecko cooldown state')
@@ -261,7 +265,11 @@ def parse_ts(s):
 def load_previous():
     path = os.path.join(OUT_DIR, "orbit.json")
     try:
-        with open(path, encoding="utf-8") as f:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, encoding="utf-8") as f:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                return {}
             d = json.load(f)
         return d if isinstance(d, dict) else {}
     except Exception:
@@ -317,8 +325,9 @@ def fetch(url, headers=None, binary=False):
                                                "Accept": "*/*" if binary else "application/json",
                                                **(headers or {})})
     with _OPENER.open(req, timeout=TIMEOUT) as r:
-        data = r.read(MAX_BYTES + 1)
-        if len(data) > MAX_BYTES:
+        limit = min(MAX_BYTES, LOGO_MAX_BYTES) if binary else MAX_BYTES
+        data = r.read(limit + 1)
+        if len(data) > limit:
             raise ValueError("response too large")
         def invalid_constant(_):
             raise ValueError('Non-finite JSON number')
@@ -600,6 +609,28 @@ def get_macro():
     return out or None, {"enabled": True, "ok": series_count == len(FRED_SERIES), "series": series_count, "errors": errors, "fetched_at": utc_now()}
 
 
+def publish_file(path, body):
+    """Write a complete public file in the destination directory before replacing it."""
+    fd, temporary = tempfile.mkstemp(prefix=".orbit-", dir=os.path.dirname(path))
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(body)
+            stream.flush()
+            os.fchmod(fd, 0o644)
+        os.replace(temporary, path)
+    except BaseException:
+        os.unlink(temporary)
+        raise
+
+
+def has_logo(cid):
+    try:
+        info = os.lstat(os.path.join(LOGO_DIR, cid + ".png"))
+    except FileNotFoundError:
+        return False
+    return stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and 0 < info.st_size <= LOGO_MAX_BYTES
+
+
 def cache_logo(coin):
     """Download the coin logo once into LOGO_DIR/<id>.png (host-allowlisted)."""
     url = coin.get("image") or ""
@@ -607,20 +638,21 @@ def cache_logo(coin):
     if not isinstance(url, str) or not isinstance(cid, str) or not url or not COIN_ID_RE.fullmatch(cid):
         return False
     dest = os.path.join(LOGO_DIR, cid + ".png")
-    if os.path.exists(dest):
+    if os.path.lexists(dest):
         return False
     try:
         parsed = urllib.parse.urlparse(url)
-        if parsed.scheme != "https" or parsed.hostname not in LOGO_HOSTS or parsed.username or parsed.password or parsed.port not in (None, 443):
+        if (parsed.scheme != "https" or parsed.hostname not in LOGO_HOSTS
+                or parsed.username is not None or parsed.password is not None or parsed.port not in (None, 443)):
             return False
-        body = fetch(url.split("?")[0], binary=True)
-        if len(body) > 2_000_000:
+        body = fetch(parsed._replace(query="", fragment="").geturl(), binary=True)
+        # Provider logos use several raster formats behind the same local suffix.
+        if not 16 <= len(body) <= LOGO_MAX_BYTES or not (
+                body.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a"))
+                or (body.startswith(b"RIFF") and body[8:12] == b"WEBP")
+                or body[4:12] in (b"ftypavif", b"ftypavis")):
             return False
-        tmp = dest + ".tmp"
-        with open(tmp, "wb") as f:
-            f.write(body)
-        os.replace(tmp, dest)
-        os.chmod(dest, 0o644)
+        publish_file(dest, body)
         return True
     except Exception as e:
         sys.stderr.write(f"logo {cid} skip: {type(e).__name__}\n")
@@ -633,11 +665,7 @@ def publish_snapshot(snapshot):
         for key in ('coingecko_markets', 'coingecko_global'):
             snapshot['status'][key]['policy'] = PROFILE
     body = json.dumps(snapshot, separators=(",", ":"), allow_nan=False)
-    tmp = os.path.join(OUT_DIR, "orbit.json.tmp")
-    with open(tmp, "w") as f:
-        f.write(body)
-    os.replace(tmp, os.path.join(OUT_DIR, "orbit.json"))
-    os.chmod(os.path.join(OUT_DIR, "orbit.json"), 0o644)
+    publish_file(os.path.join(OUT_DIR, "orbit.json"), body.encode("utf-8"))
 
 
 def publish_crypto_first(markets, status, previous):
@@ -647,7 +675,7 @@ def publish_crypto_first(markets, status, previous):
         c = normalize_coin(row, i < SPARK_TOP)
         if not c or c['id'] in seen or c['asset_type'] != 'crypto':
             continue
-        c['has_logo'] = os.path.exists(os.path.join(LOGO_DIR, c['id'] + '.png'))
+        c['has_logo'] = has_logo(c['id'])
         seen.add(c['id'])
         coins.append(c)
     if not coins:
@@ -813,13 +841,13 @@ def build(*, risk_request=None):
         if logo_attempts >= LOGO_FETCH_PER_RUN:
             break
         cid = c.get("id")
-        if not isinstance(cid, str) or not COIN_ID_RE.fullmatch(cid) or os.path.exists(os.path.join(LOGO_DIR, cid + ".png")):
+        if not isinstance(cid, str) or not COIN_ID_RE.fullmatch(cid) or os.path.lexists(os.path.join(LOGO_DIR, cid + ".png")):
             continue
         logo_attempts += 1
         if cache_logo(c):
             logo_fetches += 1
     for c in coins:
-        c["has_logo"] = os.path.exists(os.path.join(LOGO_DIR, c["id"] + ".png"))
+        c["has_logo"] = has_logo(c["id"])
 
     # Reset only after all CoinGecko feeds recovered, never between market pages.
     if crypto_count and markets_status.get('ok') and global_status.get('ok') and not global_status.get('error') and read_rate_limit()['retry_at'] <= time.time():

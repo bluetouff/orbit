@@ -8,9 +8,11 @@ import argparse
 import http.server
 import json
 import mimetypes
+import os
 from pathlib import Path
 import re
 import ssl
+import stat
 import threading
 import time
 import urllib.error
@@ -20,6 +22,35 @@ from collections import OrderedDict
 
 WEB = Path(__file__).resolve().parents[1] / "web"
 ORIGIN = "https://orbit.l0g.fr"
+
+
+def read_regular(file, limit):
+    fd = os.open(file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError("Expected a regular file")
+        body = stream.read(limit + 1)
+        if len(body) > limit:
+            raise ValueError("File too large")
+        return body
+
+
+def web_asset(relative):
+    name = Path(relative.lstrip("/"))
+    if any(part.startswith(".") for part in name.parts):
+        return None
+    file = WEB / name
+    if file.is_dir():
+        file = file / "index.html"
+    # Check the final entry page as well as every intermediate directory.
+    if file.resolve(strict=True) != file:
+        return None
+    screenshot = file.parent == WEB / "screens" and file.suffix == ".webp"
+    if not screenshot and file.suffix not in {".html", ".js", ".css", ".svg"}:
+        return None
+    content_type = "image/webp" if screenshot else mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+    return read_regular(file, 6_000_000), content_type
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -51,12 +82,11 @@ class PublicCache:
         if path == "/data.json":
             if self.snapshot_file:
                 try:
-                    with self.snapshot_file.open("rb") as file:
-                        raw = file.read(6_000_001)
-                    if len(raw) > 6_000_000 or not isinstance(json.loads(raw).get("coins"), list):
+                    raw = read_regular(self.snapshot_file, 6_000_000)
+                    if not isinstance(json.loads(raw).get("coins"), list):
                         raise ValueError("Invalid snapshot")
                     return raw, "application/json"
-                except (OSError, ValueError, AttributeError):
+                except (OSError, ValueError, AttributeError, RecursionError):
                     return None, "application/json"
             with self.snapshot_lock:
                 if time.monotonic() - self.attempted > 30:
@@ -66,16 +96,16 @@ class PublicCache:
                         if not isinstance(json.loads(raw).get("coins"), list):
                             raise ValueError("Invalid snapshot")
                         self.snapshot = raw
-                    except (OSError, ValueError, AttributeError):
+                    except (OSError, ValueError, AttributeError, RecursionError):
                         pass
                 return self.snapshot, "application/json"
         if re.fullmatch(r"/logos/[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}\.png", path):
             if self.logo_dir:
-                file = (self.logo_dir / path.rsplit("/", 1)[-1]).resolve()
-                if file.is_relative_to(self.logo_dir) and file.is_file():
-                    with file.open("rb") as stream:
-                        raw = stream.read(2_000_001)
-                    return (raw if len(raw) <= 2_000_000 else None), "image/png"
+                file = self.logo_dir / path.rsplit("/", 1)[-1]
+                try:
+                    return read_regular(file, 2_000_000), "image/png"
+                except (OSError, ValueError):
+                    return None, "image/png"
             with self.downloads:
                 with self.lock:
                     if path in self.logos:
@@ -97,11 +127,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def do_GET(self):
-        host = self.headers.get("Host", "")
-        if host not in {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}:
+        hosts = self.headers.get_all("Host", [])
+        if len(hosts) != 1 or hosts[0] not in {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}:
             self.send_error(403)
             return
-        path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
+        try:
+            url = urllib.parse.urlsplit(self.path)
+            path = urllib.parse.unquote(url.path, errors="strict")
+            if url.scheme or url.netloc or "\0" in path:
+                raise ValueError
+        except ValueError:
+            self.send_error(400)
+            return
         if path == "/":
             self.send_response(302)
             self.send_header("Location", "/web/")
@@ -115,16 +152,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if relative == "/data.json" or relative.startswith("/logos/"):
             body, content_type = self.cache.get(relative)
         else:
-            file = (WEB / relative.lstrip("/")).resolve()
-            if file.is_dir():
-                file = file / "index.html"
-            screenshot = file.parent == WEB / "screens" and file.suffix == ".webp"
-            if not file.is_relative_to(WEB) or not file.is_file() or (
-                    not screenshot and file.suffix not in {".html", ".js", ".css", ".svg"}):
+            try:
+                asset = web_asset(relative)
+            except (OSError, ValueError, RuntimeError):
+                asset = None
+            if asset is None:
                 self.send_error(404)
                 return
-            body = file.read_bytes()
-            content_type = "image/webp" if screenshot else mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+            body, content_type = asset
         if body is None:
             self.send_error(503, "Public source unavailable")
             return

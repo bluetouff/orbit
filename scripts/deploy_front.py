@@ -100,16 +100,11 @@ def payload(web, revision):
         raise ValueError('Missing local icons')
     names += icons
     names += [f'screens/{view}-{lang}.webp' for view in SCREENSHOTS for lang in ('fr', 'en')]
-    assets = {}
-    for name in names:
-        file = web / name
-        if file.is_symlink() or not file.resolve().is_relative_to(web.resolve()):
-            raise ValueError('Symlinked assets are not supported')
-        assets[name] = file.read_bytes()
+    assets = {name: source_file(web, name).read_bytes() for name in names}
     pages = {}
     for name in PAGES:
         parser = ReleaseHTML(name, revision, assets)
-        parser.feed((web / name).read_text(encoding='utf-8'))
+        parser.feed(source_file(web, name).read_text(encoding='utf-8'))
         parser.close()
         pages[name] = ''.join(parser.output).encode()
     return assets, pages
@@ -152,9 +147,18 @@ def check_snapshot(allow_unavailable=False):
 
 
 def target(root, name):
+    if Path(name).is_absolute() or '..' in Path(name).parts:
+        raise ValueError('Expected a relative release path')
     file = root / name
     if file.is_symlink() or file.resolve().parent != (root / name).absolute().parent:
         raise ValueError(f'Unexpected symlink in served path: {name}')
+    return file
+
+
+def source_file(root, name):
+    file = target(root, name)
+    if not file.is_file():
+        raise ValueError(f'Expected a regular release file: {name}')
     return file
 
 
@@ -169,6 +173,31 @@ def page_body(root, name):
 
 def body_hash(body):
     return digest(body) if body is not None else None
+
+
+def check_csp(headers):
+    # Compare complete source lists. A prefix match would accept extra origins.
+    policy = {}
+    for part in headers.get('Content-Security-Policy', '').split(';'):
+        tokens = part.split()
+        if not tokens:
+            continue
+        name = tokens[0].lower()
+        if name in policy:
+            raise ValueError('Duplicate production CSP directive')
+        policy[name] = set(tokens[1:])
+    for name in ('default-src', 'base-uri', 'frame-ancestors', 'form-action'):
+        if policy.get(name) != {"'none'"}:
+            raise ValueError(f'Unexpected production CSP: {name}')
+    for name in ('script-src', 'connect-src', 'style-src'):
+        if policy.get(name) != {"'self'"}:
+            raise ValueError(f'Unexpected production CSP: {name}')
+    for name in ('script-src-elem', 'script-src-attr', 'style-src-elem', 'style-src-attr',
+                 'img-src', 'font-src', 'worker-src', 'object-src', 'frame-src', 'child-src',
+                 'manifest-src', 'media-src'):
+        allowed = {"'self'", "data:"} if name in ('img-src', 'font-src') else {"'self'"}
+        if name in policy and policy[name] != {"'none'"} and not policy[name] <= allowed:
+            raise ValueError(f'Unexpected production CSP: {name}')
 
 
 def preflight(root, allow_unavailable=False):
@@ -187,10 +216,7 @@ def preflight(root, allow_unavailable=False):
             raise
         if served != old:
             raise ValueError(f'Public {name} does not match this web root; aborting')
-        csp = headers.get('Content-Security-Policy', '')
-        for directive in ("script-src 'self'", "connect-src 'self'", "frame-ancestors 'none'"):
-            if directive not in csp:
-                raise ValueError('Expected production CSP is missing; inspect Apache first')
+        check_csp(headers)
     check_snapshot(allow_unavailable=allow_unavailable)
 
 
@@ -274,7 +300,7 @@ def activate(root, backup, pages):
 def verify_pages(pages):
     for name, expected in pages.items():
         try:
-            actual, _ = public(page_url(name))
+            actual, headers = public(page_url(name))
         except urllib.error.HTTPError as error:
             if error.code == 404 and expected is None:
                 error.close()
@@ -282,6 +308,7 @@ def verify_pages(pages):
             raise
         if actual != expected:
             raise ValueError(f'Public verification failed for {name}')
+        check_csp(headers)
 
 
 def run(args, on_backup=None):

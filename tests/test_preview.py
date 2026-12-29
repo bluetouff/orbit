@@ -11,6 +11,34 @@ spec.loader.exec_module(p)
 
 
 class PreviewTests(unittest.TestCase):
+    def test_asset_checks_include_final_directory_index(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            web = root / 'web'
+            docs = web / 'docs'
+            docs.mkdir(parents=True)
+            index = docs / 'index.html'
+            index.write_bytes(b'page')
+            with patch.object(p, 'WEB', web):
+                self.assertEqual(p.web_asset('/docs/'), (b'page', 'text/html'))
+                other = root / 'other.html'
+                index.rename(other)
+                index.symlink_to(other)
+                self.assertIsNone(p.web_asset('/docs/'))
+                self.assertIsNone(p.web_asset('/docs/index.html'))
+                (web / 'copy').symlink_to(docs)
+                self.assertIsNone(p.web_asset('/copy/'))
+
+    def test_local_logos_remain_offline_on_cache_miss(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            cache = p.PublicCache(logo_dir=root)
+            (root / 'present.png').write_bytes(b'local')
+            with patch.object(cache, 'fetch') as fetch:
+                self.assertEqual(cache.get('/logos/present.png'), (b'local', 'image/png'))
+                self.assertIsNone(cache.get('/logos/missing.png')[0])
+                fetch.assert_not_called()
+
     def test_local_snapshot_preserves_timestamps_and_does_not_fetch(self):
         with tempfile.TemporaryDirectory() as directory:
             file = Path(directory) / 'snapshot.json'
@@ -32,6 +60,7 @@ class PreviewTests(unittest.TestCase):
             secret.write_bytes(b'synthetic-private-test')
             (logos / 'test.png').symlink_to(secret)
             cache = p.PublicCache(logo_dir=logos)
-            with patch.object(cache, 'fetch', side_effect=OSError):
+            with patch.object(cache, 'fetch') as fetch:
                 for path in ['/logos/../private.png', '/logos/%2e%2e/private.png', '/logos/test.png', '/env.example']:
                     self.assertIsNone(cache.get(path)[0])
+                fetch.assert_not_called()

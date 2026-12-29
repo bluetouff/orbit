@@ -24,8 +24,8 @@ def demo_quotes_current(data, now):
             and sum(current(c) for c in coins) >= math.ceil(len(coins) * 0.9)
             and any(c.get('id') == 'bitcoin' and current(c) for c in coins))
 
-COIN_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}$", re.I)
-SYMBOL_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,19}$", re.I)
+COIN_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,79}$", re.I | re.ASCII)
+SYMBOL_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,19}$", re.I | re.ASCII)
 REQUIRED_NUMS = ("current_price", "market_cap", "total_volume")
 OPTIONAL_NUMS = (
     "ath",

@@ -13,6 +13,8 @@ d = importlib.util.module_from_spec(spec)
 with patch.object(sys, 'path', [str(Path(__file__).parents[1] / 'scripts'), *sys.path]):
     spec.loader.exec_module(d)
 REV = 'a' * 40
+APACHE = (d.REPO / 'deploy/orbit.l0g.fr.conf').read_text()
+CSP = re.search(r'Header always set Content-Security-Policy "([^"]+)"', APACHE).group(1)
 
 
 class DeployTests(unittest.TestCase):
@@ -135,6 +137,27 @@ class DeployTests(unittest.TestCase):
             self.assertEqual((self.root / name).read_bytes(), self.old[name])
         self.assertEqual((self.root / 'docs/index.html').read_bytes(), self.pages['docs/index.html'])
 
+    def test_release_source_checks_also_cover_html(self):
+        page = self.root / 'index.html'
+        self.assertEqual(d.source_file(self.root, 'index.html'), page)
+        page.unlink()
+        page.symlink_to(self.root / 'legal/index.html')
+        with self.assertRaises(ValueError):
+            d.source_file(self.root, 'index.html')
+
+    def test_verified_page_requires_complete_same_origin_policy(self):
+        def verify(policy):
+            with patch.object(d, 'public', return_value=(b'page', {'Content-Security-Policy': policy})):
+                d.verify_pages({'index.html': b'page'})
+
+        verify(CSP)
+        verify(CSP.replace('; ', ';  ') + ';')
+        for policy in ('', CSP.replace("connect-src 'self'", "connect-src 'self' https:"),
+                       CSP + '; script-src-elem *', CSP + '; script-src *',
+                       CSP.replace("frame-ancestors 'none'", '')):
+            with self.assertRaisesRegex(ValueError, 'CSP'):
+                verify(policy)
+
     def test_new_page_preflight_requires_public_404_and_safe_path(self):
         for name in d.PAGES:
             if name not in d.LEGACY_PAGES:
@@ -143,7 +166,7 @@ class DeployTests(unittest.TestCase):
             if path.startswith('/docs/'):
                 raise d.urllib.error.HTTPError(path, 404, 'Not found', {}, None)
             name = 'index.html' if path == '/' else 'legal/index.html'
-            return self.old[name], {'Content-Security-Policy': "script-src 'self'; connect-src 'self'; frame-ancestors 'none'"}
+            return self.old[name], {'Content-Security-Policy': CSP}
         with patch.object(d, 'public', side_effect=public), patch.object(d, 'check_snapshot'):
             d.preflight(self.root)
         with patch.object(d, 'public', return_value=(b'existing page', {})):

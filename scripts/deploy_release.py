@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import stat
 import subprocess
 import tempfile
 import time
@@ -139,7 +140,7 @@ def check_demo_key():
 def release_body(name, source, demo=False):
     if name == 'collection.profile':
         return DEMO_PROFILE if demo else read_installed(name)
-    return (front.REPO / source).read_bytes() if source else None
+    return front.source_file(front.REPO, source).read_bytes() if source else None
 
 
 @contextlib.contextmanager
@@ -352,10 +353,13 @@ def validate_collected(started, require_new=False):
 def provider_retry_at():
     # Private numeric transport state only; never read provider credentials here.
     try:
-        fd = os.open(SNAPSHOT.parent / '.coingecko-rate-limit.json', os.O_RDONLY | os.O_NOFOLLOW)
+        fd = os.open(SNAPSHOT.parent / '.coingecko-rate-limit.json', os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except FileNotFoundError:
         return 0
     with os.fdopen(fd) as stream:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise ValueError('Invalid provider cooldown state')
         raw = stream.read(4097)
     if len(raw) > 4096:
         raise ValueError('Invalid provider cooldown state')

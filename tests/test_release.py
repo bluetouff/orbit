@@ -45,6 +45,18 @@ class ReleaseTests(unittest.TestCase):
             else:
                 (self.install / name).unlink(missing_ok=True)
 
+    def test_collector_rejects_linked_sources_and_shared_cooldown_files(self):
+        name = 'build_snapshot.py'
+        (self.repo / name).unlink()
+        (self.repo / name).symlink_to(self.install / name)
+        with self.assertRaises(ValueError):
+            release.release_body(name, name)
+        state = self.base / '.coingecko-rate-limit.json'
+        state.write_text('{"retry_at":0,"failures":0}')
+        (self.base / 'other').hardlink_to(state)
+        with self.assertRaises(ValueError):
+            release.provider_retry_at()
+
     def test_backup_restores_builder_and_removes_previously_absent_validator(self):
         backup, record = release.create_backup(REV)
         self.activate_files()
