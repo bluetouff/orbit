@@ -96,7 +96,9 @@ async function main(){
     assert.equal(await page.evaluate(()=>state.selected.size),0);
     await page.locator('#bubbleBenchmark').waitFor();
     await page.locator('#homeLink').click();
+    const homeBackground=await page.locator('#shell').evaluate(el=>getComputedStyle(el).backgroundColor);
     await page.locator('#navFaq').click();await page.locator('#faqSearch').waitFor();
+    assert.equal(await page.locator('#shell').evaluate(el=>getComputedStyle(el).backgroundColor),homeBackground);
     for(const [lang,width] of [['en',1440],['fr',320]]){
       await page.setViewportSize({width,height:820});
       await page.locator('[data-lang='+lang+']').click();
@@ -131,7 +133,52 @@ async function main(){
     await page.locator('[data-layout=map]').click();
     await page.locator('#signalsToggle').click();
     await page.reload();await page.waitForSelector('.tile-hit');assert.equal(await page.locator('#watchCount').textContent(),'1');
+    // Map and Bubbles share live signals, but the canvas never shows archived prices.
+    await page.locator('[data-bmode=signals]').click();
+    await page.locator('#mapMessage:not([hidden])').waitFor();
+    assert.match(await page.locator('#mapMessageTitle').innerText(),/Aucun signal actif/);
+    await page.locator('#resetFilter').click();
+    await page.locator('[data-tile=bitcoin]').waitFor();
+    assert.equal(await page.locator('#signalsToggleLabel').innerText(),'Seuils');
     await page.locator('[data-view="market"]').click();
+    const mapPick=page.locator('[data-tile="test-2"]');
+    await mapPick.waitFor();
+    assert.ok(await page.locator('#bubbleFields').isHidden());
+    assert.ok(await page.locator('[data-bmode=replay]').isHidden());
+    assert.ok(await page.locator('#bubbleMotion').isHidden());
+    for(const width of [320,390,768,1260,1440,2080]){
+      await page.setViewportSize({width,height:900});
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+      const layout=await page.evaluate(()=>{
+        const rect=id=>document.getElementById(id).getBoundingClientRect();
+        const stage=rect('stage');
+        return {top:stage.top,height:stage.height,below:rect('orbitBrief').top>=stage.bottom,
+          overflow:document.documentElement.scrollWidth>innerWidth+1,
+          clipped:[...document.querySelectorAll('.tile-signal')].some(n=>n.scrollWidth>n.clientWidth+1)};
+      });
+      assert.ok(layout.below&&!layout.overflow&&!layout.clipped,JSON.stringify({width,layout}));
+      assert.ok(layout.top<(width>=1260?170:310)&&layout.height>450,JSON.stringify({width,layout}));
+    }
+    await page.setViewportSize({width:1440,height:950});
+    const liveFlags=el=>[el.dataset.signals,el.dataset.match,el.dataset.turn,el.dataset.reversal,el.dataset.signalRing,el.getAttribute('aria-label')];
+    const tileFlags=await mapPick.evaluate(liveFlags);
+    assert.deepEqual(tileFlags.slice(1,5),['aligned','recovering','confirmed','pattern']);
+    await page.locator('[data-bmode=signals]').click();
+    await page.locator('[data-tile=bitcoin]').waitFor({state:'detached'});
+    assert.equal(await page.locator('.tile-hit:not([data-cue])').count(),0);
+    await page.locator('[data-isolate=failed]').click();
+    await page.locator('.tile-hit').nth(1).waitFor({state:'detached'});
+    assert.equal(await page.locator('[data-tile=test-3]').getAttribute('data-reversal'),'failed');
+    await page.locator('[data-isolate=confirmed]').click();
+    await mapPick.waitFor();
+    assert.match(await mapPick.locator('.tile-signal').innerText(),/Convergence/);
+    await mapPick.focus();
+    assert.equal(await page.locator('#tileTooltip').innerText(),tileFlags[5]);
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator('.bubble-reason b').innerText(),'Convergence');
+    await page.keyboard.press('Escape');
+    await page.locator('[data-bmode=market]').click();
+    await page.locator('.tile-hit').nth(99).waitFor();
     await page.locator('[data-base="BTC"]').click();
     assert.match(await page.locator('#breadthSummary').textContent(),/devant le BTC/);
     await page.waitForFunction(()=>document.querySelector('[data-tile="test-2"]')?.getAttribute('aria-label').includes('34,0% BTC'));
@@ -168,6 +215,7 @@ async function main(){
     await page.emulateMedia({reducedMotion:'reduce'});
     await page.locator('[data-layout="bubbles"]').click();
     await page.locator('.orbit-bubble').first().waitFor();
+    assert.deepEqual(await page.locator('[data-bubble=test-2]').evaluate(liveFlags),tileFlags);
     const motion=page.locator('#bubbleMotion');
     const moving=enabled=>page.waitForFunction(flag=>document.getElementById('bubbleView').dataset.moving===String(flag),enabled,{timeout:3500});
     await moving(false);
@@ -563,6 +611,12 @@ async function main(){
     await moving(false);
     assert.ok(await page.locator('#bubbleRotations').isHidden());
     assert.ok(await motion.isHidden());
+    await page.locator('[data-layout=map]').click();
+    await page.locator('.tile-hit').first().waitFor();
+    assert.equal(await page.locator('.tile-hit[data-cue],.tile-hit[data-current=true],.tile-signal').count(),0);
+    await page.locator('[data-bmode=signals]').click();
+    await page.locator('#mapMessage:not([hidden])').waitFor();
+    assert.equal(await page.locator('#mapMessageTitle').innerText(),'Signals unavailable');
     await page.locator('[data-layout=list]').click();
     await page.locator('#analysisOpen').click();
     await page.locator('[data-insight="journal"]').click();
@@ -643,12 +697,26 @@ async function main(){
       await social.waitFor({timeout:4000});
       assert.match(await social.innerText(),lang==='fr'?/Réveil social/:/Social awakening/);
       assert.ok(await page.locator('#bubbleBenchmark.has-attention').isVisible());
+      await replayMode.click();
+      await page.locator('[data-layout=map]').click();
+      await page.locator('[data-tile=bitcoin][data-social]').waitFor();
+      assert.equal(await marketMode.getAttribute('aria-pressed'),'true');
+      assert.ok(await page.locator('#bubbleReplay').isHidden());
+      assert.equal(await page.locator('[data-tile=retired-id]').count(),0);
+      await page.locator('[data-layout=bubbles]').click();
       await social.click();
       assert.equal(await page.locator('.orbit-bubble').count(),1);
       const eth=page.locator('[data-bubble=ethereum]');
       assert.match(await eth.getAttribute('aria-label'),/Bluesky/);
       assert.ok(await eth.locator('.bubble-dots').isVisible());
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      await page.locator('[data-layout=map]').click();
+      await page.locator('[data-tile=ethereum][data-social]').waitFor();
+      assert.equal(await page.locator('.tile-hit').count(),1);
+      assert.equal(await social.getAttribute('aria-pressed'),'true');
+      assert.match(await page.locator('.tile-hit').getAttribute('aria-label'),/Bluesky/);
+      assert.ok(await page.locator('.tile-signal').isVisible());
+      await page.locator('[data-layout=bubbles]').click();
       await eth.focus();await page.keyboard.press('Enter');
       assert.match(await page.locator('#assetDialog .social-reading').innerText(),/16/);
       await page.keyboard.press('Escape');
@@ -677,7 +745,7 @@ async function main(){
     await page.locator('.tile-hit').first().waitFor();
     assert.equal(new URL(page.url()).search,'');
     assert.deepEqual(await context.cookies(),[]);assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-    console.log('PASS: browser FR/EN, 320/390/768/1440, bubbles/focus/replay/motion/rotations/BTC/Radar, list/search/sort, reference, filter, keyboard, import/export, persistence, outage and recovery, no third-party calls.');
+    console.log('PASS: browser FR/EN, 320/390/768/1260/1440/2080, map/signals, bubbles/focus/replay/motion/rotations/BTC/Radar, list/search/sort, reference, filter, keyboard, import/export, persistence, outage and recovery, no third-party calls.');
   }catch(error){if(page)await page.screenshot({path:path.join(screenshots,'failure.png'),fullPage:true});throw error;}
   finally{if(browser)await browser.close();server.kill();await fs.rm(tmp,{recursive:true,force:true});}
 }

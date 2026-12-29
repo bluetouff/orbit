@@ -154,7 +154,7 @@ const OrbitBubbles=(()=>{
   const turns={recovering:'↗',fading:'↘'};
   const HOUR=3600000;
   const core=typeof module==='object'&&module.exports?require('./core.js'):OrbitCore;
-  let liveItems=new Map();
+  let liveItems=new Map(),mapItems=null;
   function detail(id){
     const x=liveItems.get(id);
     if(!x?.cue)return null;
@@ -275,7 +275,7 @@ const OrbitBubbles=(()=>{
     document.addEventListener('visibilitychange',()=>{if(document.hidden)stopReplay();});
     document.addEventListener('toggle',e=>{if(e.target.matches?.('dialog[open]'))stopReplay();},true);
   }
-  function replayControls(research){
+  function replayControls(research,map){
     const replay=mode==='replay';
     $('replayRun').textContent=t(playing?'Pause':'Play');
     $('bubbleView').dataset.mode=mode;
@@ -283,6 +283,8 @@ const OrbitBubbles=(()=>{
     document.querySelectorAll('[data-bmode]').forEach(b=>{
       b.setAttribute('aria-pressed',String(b.dataset.bmode===mode));
       if(b.dataset.bmode==='replay'){
+        b.hidden=map;
+        if(map)return;
         b.disabled=!replay&&!research?.radar?.hours.some(h=>archive(h));
         b.title=t(b.disabled?'Hourly replay unavailable':'Replay the last 24 closed hours');
       }
@@ -506,26 +508,23 @@ const OrbitBubbles=(()=>{
     ruler.font=weight+' 100px '+family;
     return Math.min(max,100*space/ruler.measureText(text).width)+'cqi';
   }
-  function makeButton(item,small=false){
+  function caption(item){
+    return t(item.aligned?'Convergence':item.split?'Divergence':cues[item.cue]);
+  }
+  // Tiles and bubbles share the same signal metadata and accessible description.
+  function describe(b,item){
     const {coin,usd,btc,value,side,events,ring,reversal,turn,archived}=item;
     const label=[archived&&coin.name===coin.symbol?coin.name:coin.name+' ('+coin.symbol.toUpperCase()+')',t(archived?'24H':state.settings.tf.toUpperCase()),
       percent(usd)+' USD',btc===null?t(titles.unknown):percent(btc)+' BTC'];
-    const b=button('',small?'bubble-chip':'orbit-bubble',()=>{
-      hide();
-      if(archived){
-        stopReplay();
-        $('bubbleReadout').textContent=label.join(' · ');
-      }else openAsset(coin.id);
-    });
-    b.dataset.bubble=coin.id;
     b.dataset.side=side;
     b.dataset.current=String(value!==null);
     b.dataset.signals=item.signals.join(' ');
     if(archived)label.unshift(t('Archive'),date(archived));
     else if(state.settings.metric!=='perf')label.push(t(state.settings.metric==='market_cap'?'Market cap':'Volume')+' '+big(item.metric));
-    if(item.social){
-      label.push('Bluesky',archived?t(C.SOCIAL[item.social.kind]):socialLabel(item.social));
-      b.dataset.social=item.social.kind;
+    const social=item.social||item.benchmarkSocial;
+    if(social){
+      label.push('Bluesky',archived?t(C.SOCIAL[social.kind]):socialLabel(social));
+      b.dataset.social=social.kind;
     }
     if(reversal)label.push(t(reversal==='failed'?'Past false start':signals[reversal]));
     if(turn){
@@ -539,21 +538,35 @@ const OrbitBubbles=(()=>{
       label.push(t(classes[b.dataset.match]));
     }
     if(item.fresh){b.dataset.fresh='true';label.push(t('New'),t('Compared with {date}',{date:date(item.compared)}));}
-    b.setAttribute('aria-label',label.join(' · '));
+    const description=label.join(' · ');
+    b.setAttribute('aria-label',description);
+    if(ring)b.dataset.signalRing=isolated==='anomaly'?'anomaly':ring;
+    if(reversal)b.dataset.reversal=reversal;
+    if(turn)b.dataset.turn=turn.phase;
+    return description;
+  }
+  function makeButton(item,small=false){
+    const {coin,value,reversal,turn,archived}=item;
+    const b=button('',small?'bubble-chip':'orbit-bubble',()=>{
+      hide();
+      if(archived){
+        stopReplay();
+        $('bubbleReadout').textContent=label;
+      }else openAsset(coin.id);
+    });
+    b.dataset.bubble=coin.id;
+    const label=describe(b,item);
     if(small){
-      b.title=label.join(' · ');
+      b.title=label;
       b.textContent=coin.symbol.toUpperCase()+' '+percent(value);
       return b;
     }
     b.tabIndex=-1;
     b.dataset.tone=value===null?'missing':value>0?'up':value<0?'down':'flat';
-    if(ring)b.dataset.signalRing=isolated==='anomaly'?'anomaly':ring;
     if(reversal){
-      b.dataset.reversal=reversal;
       b.append(el('span','bubble-badge',reversal==='confirmed'?'✓':reversal==='failed'?'×':'↓',false));
     }
     if(turn){
-      b.dataset.turn=turn.phase;
       b.append(el('span','bubble-arrow',turns[turn.phase],false));
     }
     if(item.cue){
@@ -575,8 +588,7 @@ const OrbitBubbles=(()=>{
     b.style.setProperty('--return-fit',fitText(amount,600,18,76));
     b.append(name,change);
     if(item.cue){
-      const key=item.aligned?'Convergence':item.split?'Divergence':cues[item.cue];
-      const text=t(key).toLocaleUpperCase(locale());
+      const text=caption(item).toLocaleUpperCase(locale());
       const tag=el('span','bubble-caption',text,false);
       tag.style.setProperty('--caption-fit',fitText(text,700,10,64));
       b.append(tag);
@@ -607,6 +619,7 @@ const OrbitBubbles=(()=>{
   function render(coins){
     const root=$('bubbleView');
     root.hidden=!coins.length;
+    mapItems=null;
     if(!coins.length){
       liveItems.clear();stopReplay();mode='market';root.dataset.mode=mode;slots=[];previousStamp=null;
       resetLanes();
@@ -614,8 +627,12 @@ const OrbitBubbles=(()=>{
     }
     const research=state.error?null:historical()?.research;
     const {tf,metric,base,filter,reference}=state.settings;
+    const map=state.settings.layout==='map';
+    if(map&&mode==='replay'){stopReplay();mode='market';slots=[];}
     const replay=mode==='replay';
-    replayControls(research);
+    replayControls(research,map);
+    $('bubbleFields').hidden=map;
+    root.querySelector('.bubble-modes').setAttribute('aria-label',t(map?'Map':'Bubble view'));
     const record=replay?slots[index]?.record:null;
     const key=replay?'replay':[mode,state.view,tf,metric,base,filter,reference].join('/');
     if(scope!==key)isolated='';
@@ -634,7 +651,9 @@ const OrbitBubbles=(()=>{
       const turn=!state.error&&relative.btc!==null&&(tf==='24h'||tf==='7d')&&rotation?.rank&&
         Object.hasOwn(turns,rotation.phase)?rotation:null;
       const social=coin.id!=='bitcoin'&&Number.isFinite(usd)?socialSignal(coin,hour):null;
-      return {coin,usd,...relative,value,metric:magnitude,events,ring,reversal,turn,social};
+      // BTC has its own marker and stays outside the comparative signal counts.
+      const benchmarkSocial=coin.id==='bitcoin'?btcSocial:null;
+      return {coin,usd,...relative,value,metric:magnitude,events,ring,reversal,turn,social,benchmarkSocial};
     });
     const stamp=C.time(replay?record?.frame.at:state.snapshot?.status?.coingecko_markets?.fetched_at);
     const prior=replay?slots[index-1]?.record:tf==='24h'&&reference==='all'?
@@ -652,12 +671,14 @@ const OrbitBubbles=(()=>{
     }
     for(const phase of Object.keys(turns))choices[phase]=pool.filter(x=>x.turn?.phase===phase);
     if(!choices[isolated]?.length)isolated='';
-    const next=JSON.stringify([key,stamp,replay?index:null,state.error,OrbitI18n.language,isolated,benchmark,bitcoin?.has_logo,btcSocial,
+    const filtered=choices[isolated]||pool;
+    if(map)mapItems=filtered;
+    const next=JSON.stringify([key,map,stamp,replay?index:null,state.error,OrbitI18n.language,isolated,benchmark,bitcoin?.has_logo,btcSocial,
       entries.map(x=>[x.coin.id,x.coin.symbol,x.coin.name,x.coin.has_logo,x.usd,x.btc,x.metric,x.social,x.signals,x.fresh,x.turn?.first,x.turn?.day,x.events.map(e=>e.label)])]);
     if(signature===next){motion();return;}
     const previous=new Map();
     const advanced=previousStamp!==null&&stamp>previousStamp&&stamp-previousStamp<=(replay?HOUR+600000:600000);
-    if(scope===key&&lastFilter===isolated)for(const f of fields)for(const n of f.nodes||[]){
+    if(!map&&scope===key&&lastFilter===isolated)for(const f of fields)for(const n of f.nodes||[]){
       const b=n.button,rect=b.getBoundingClientRect();
       previous.set(b.dataset.bubble,{x:n.x/f.w,y:n.y/f.h,vx:n.vx,vy:n.vy,
         cx:rect.x+rect.width/2,cy:rect.y+rect.height/2,side:b.dataset.side,
@@ -668,7 +689,7 @@ const OrbitBubbles=(()=>{
     scope=key;lastFilter=isolated;signature=next;
     const active=document.activeElement?.dataset.bubble,selected=document.activeElement?.dataset.isolate;
     const ref=$('bubbleBenchmark');
-    ref.parentElement.hidden=replay&&!record;
+    ref.parentElement.hidden=map||replay&&!record;
     ref.disabled=replay?!record:!bitcoin;
     if(!ref.parentElement.hidden){
       const label=Number.isFinite(benchmark)?percent(benchmark)+' USD':t('Unavailable');
@@ -709,14 +730,18 @@ const OrbitBubbles=(()=>{
       if(kind===selected)b.focus({preventScroll:true});
     }
     rotationBar(replay?{recovering:[],fading:[]}:choices,selected);
-    const filtered=choices[isolated]||pool,other=$('bubbleOthers'),areas=$('bubbleFields');
+    const other=$('bubbleOthers'),areas=$('bubbleFields');
+    resetLanes();
+    if(map){
+      other.hidden=true;$('bubbleReadout').hidden=true;
+      motion();drawMap();return;
+    }
     const ranked=filtered.filter(x=>x.side==='ahead'||x.side==='behind');
     const others=filtered.filter(x=>x.coin.id!=='bitcoin');
     const shown=ranked.length?ranked:others;
     root.style.setProperty('--bubble-count',shown.length);
     const scale=weights(shown.map(x=>x.metric),replay?'perf':metric);
     shown.forEach((item,i)=>item.weight=mode==='signals'?(item.aligned||item.split?1:.5)*(.75+.25*scale[i]):scale[i]);
-    resetLanes();
     const readout=$('bubbleReadout');
     readout.hidden=!replay&&mode!=='signals';
     if(mode==='signals')readout.textContent=t('Signals only · larger bubbles show convergences and divergences.');
@@ -741,6 +766,6 @@ const OrbitBubbles=(()=>{
     if(active)([...other.querySelectorAll('button')].find(b=>b.dataset.bubble===active)||target).focus({preventScroll:true});
     resize();
   }
-  return {render,toggle,install,detail,weights,laneShare,compare,reversals,pack,advance,classify,mark,archive,timeline};
+  return {render,toggle,install,detail,mapSelection:()=>mapItems,describe,caption,percent,weights,laneShare,compare,reversals,pack,advance,classify,mark,archive,timeline};
 })();
 if(typeof module==='object'&&module.exports)module.exports=OrbitBubbles;

@@ -226,7 +226,7 @@ html.legal-html,html.legal-html body{min-height:100%;height:auto;overflow:auto}.
   #orbitBrief .obs-headlines{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
   #orbitBrief .obs-headlines .obs-link{padding-left:6px}
   #orbitBrief .obs-headlines .obs-link :is(b,span){font-size:11px}
-  .workspace:not(.with-home) .map-section:not(.list-mode,.bubble-mode):has(#orbitBrief:not([hidden])){min-height:715px;flex-basis:715px}
+  .workspace:not(.with-home) .map-section:not(.list-mode,.compact-mode):has(#orbitBrief:not([hidden])){min-height:715px;flex-basis:715px}
 }
 @media(max-width:480px){
   .obs-reading{grid-template-columns:minmax(0,1fr) auto}
@@ -305,13 +305,13 @@ html.legal-html,html.legal-html body{min-height:100%;height:auto;overflow:auto}.
 .bubble-chip{color:var(--ink);padding:5px 8px;background:#282e32;border-radius:14px}
 #bubbleTip{position:absolute;z-index:4;pointer-events:none;color:var(--ink);background:#101618f7;border:1px solid #61787c;border-radius:8px;padding:7px 11px;font-size:12px;max-width:min(360px,100% - 6px);overflow-wrap:anywhere;box-shadow:0 4px 18px #0006}
 @media(min-width:781px){
-  #shell:has(.bubble-mode){overflow-y:auto}
-  .workspace:has(.bubble-mode){min-height:auto;flex:1 0 auto;grid-template-rows:minmax(min-content,1fr)}
-  .workspace:has(.bubble-mode) .signals-panel{contain:size}
-  .map-section.bubble-mode{min-height:min-content}
+  #shell:has(.compact-mode){overflow-y:auto}
+  .workspace:has(.compact-mode){min-height:auto;flex:1 0 auto;grid-template-rows:minmax(min-content,1fr)}
+  .workspace:has(.compact-mode) .signals-panel{contain:size}
+  .map-section.compact-mode{min-height:min-content}
 }
 @media(max-width:780px){
-  .map-section.bubble-mode:not(.list-mode):has(#bubbleView){flex:none;height:auto;min-height:0}
+  .map-section.compact-mode:not(.list-mode){flex:none;height:auto;min-height:0}
   #bubbleFields{min-height:clamp(300px,calc(var(--bubble-count) * 5px),510px)}
   .bubble-tools{gap:7px;font-size:11px}
   #bubbleKey{margin:0}
@@ -386,81 +386,81 @@ button.social-reading:hover,button.social-reading:focus-visible{background:#243a
 }
 .project-links .support-link:is(:hover,:focus-visible){border-color:var(--gold);background:#372f1c}
 @media(max-width:374px){
-  #shell:has(.bubble-mode) .support-link{padding-inline:6px}
-  #shell:has(.bubble-mode) .support-link span{display:none}
+  #shell:has(.compact-mode) .support-link{padding-inline:6px}
+  #shell:has(.compact-mode) .support-link span{display:none}
 }
-/* Compact navigation only while Bubbles is visible. */
-#shell:has(.bubble-mode) .topbar{height:auto;min-height:44px;padding:3px 14px;gap:12px}
-#shell:has(.bubble-mode) .brand{gap:7px}
-#shell:has(.bubble-mode) .brand h1{font-size:21px}
-#shell:has(.bubble-mode) .brand img{width:28px;height:28px}
-#shell:has(.bubble-mode) .toolbar{padding:1px 14px 5px;gap:4px 12px}
-#shell:has(.bubble-mode) .toolbar .segments button{padding:6px 9px}
-#shell:has(.bubble-mode) .periods{padding-left:9px}
-#shell:has(.bubble-mode) .select-label{gap:3px}
-#shell:has(.bubble-mode) .signals-toggle{gap:5px}
-.bubble-mode.map-section{padding:2px 12px 0}
-.bubble-mode .map-heading{margin:0;gap:10px;min-height:28px;flex-wrap:wrap}
-.bubble-mode .map-heading>div{display:flex;align-items:baseline;gap:7px}
-.bubble-mode .map-heading h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-.bubble-mode .insight-strip{border:0;margin:0;padding:2px 0 3px;gap:3px 10px}
-.bubble-mode .insight-strip .segments{min-height:30px}
-.bubble-mode .insight-strip .segments button{padding:4px 8px;font-size:12px}
-.bubble-mode .map-footer{height:auto;min-height:30px}
-.bubble-mode #orbitBrief:not([hidden]){margin-bottom:4px;padding-block:8px}
+/* Compact navigation for Map and Bubbles. */
+#shell:has(.compact-mode) .topbar{height:auto;min-height:44px;padding:3px 14px;gap:12px}
+#shell:has(.compact-mode) .brand{gap:7px}
+#shell:has(.compact-mode) .brand h1{font-size:21px}
+#shell:has(.compact-mode) .brand img{width:28px;height:28px}
+#shell:has(.compact-mode) .toolbar{padding:1px 14px 5px;gap:4px 12px}
+#shell:has(.compact-mode) .toolbar .segments button{padding:6px 9px}
+#shell:has(.compact-mode) .periods{padding-left:9px}
+#shell:has(.compact-mode) .select-label{gap:3px}
+#shell:has(.compact-mode) .signals-toggle{gap:5px}
+.compact-mode.map-section{padding:2px 12px 0}
+.compact-mode .map-heading{margin:0;gap:10px;min-height:28px;flex-wrap:wrap}
+.compact-mode .map-heading>div{display:flex;align-items:baseline;gap:7px}
+.compact-mode .map-heading h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.compact-mode .insight-strip{border:0;margin:0;padding:2px 0 3px;gap:3px 10px}
+.compact-mode .insight-strip .segments{min-height:30px}
+.compact-mode .insight-strip .segments button{padding:4px 8px;font-size:12px}
+.compact-mode .map-footer{height:auto;min-height:30px}
+.compact-mode #orbitBrief:not([hidden]){margin-bottom:4px;padding-block:8px}
 .bubble-mode #bubbleFields{min-height:max(350px,76dvh)}
 .bubble-mode .bubble-title{padding-block:6px}
 @media(min-width:1260px){
-  #shell:has(.bubble-mode) .toolbar{padding:0;flex:1}
-  #shell:has(.bubble-mode) :is(.wordmark-note,.project-links>a:first-child){display:none}
-  #shell:has(.bubble-mode) .header-actions{margin-left:0}
-  #shell:has(.bubble-mode) .market-summary{gap:10px}
-  #shell:has(.bubble-mode) .topbar{gap:16px}
+  #shell:has(.compact-mode) .toolbar{padding:0;flex:1}
+  #shell:has(.compact-mode) :is(.wordmark-note,.project-links>a:first-child){display:none}
+  #shell:has(.compact-mode) .header-actions{margin-left:0}
+  #shell:has(.compact-mode) .market-summary{gap:10px}
+  #shell:has(.compact-mode) .topbar{gap:16px}
 }
 @media(min-width:1260px) and (max-width:1559px){
-  #shell:has(.bubble-mode) .market-summary{display:none}
+  #shell:has(.compact-mode) .market-summary{display:none}
 }
 @media(min-width:1260px) and (max-width:1760px){
-  #shell:has(.bubble-mode) .topbar{gap:6px;padding-inline:9px}
-  #shell:has(.bubble-mode) .toolbar{gap:3px 5px}
-  #shell:has(.bubble-mode) .toolbar .segments button{padding-inline:5px}
-  #shell:has(.bubble-mode) .select-label select{max-width:124px}
-  #shell:has(.bubble-mode) .header-actions{gap:0}
-  #shell:has(.bubble-mode) .header-actions button{width:34px}
+  #shell:has(.compact-mode) .topbar{gap:6px;padding-inline:9px}
+  #shell:has(.compact-mode) .toolbar{gap:3px 5px}
+  #shell:has(.compact-mode) .toolbar .segments button{padding-inline:5px}
+  #shell:has(.compact-mode) .select-label select{max-width:124px}
+  #shell:has(.compact-mode) .header-actions{gap:0}
+  #shell:has(.compact-mode) .header-actions button{width:34px}
 }
 @media(min-width:1260px) and (max-width:1300px){
-  #shell:has(.bubble-mode) .toolbar .segments button{font-size:12px}
+  #shell:has(.compact-mode) .toolbar .segments button{font-size:12px}
 }
 @media(max-width:1100px){
-  #shell:has(.bubble-mode) .toolbar{gap:3px 6px}
-  #shell:has(.bubble-mode) .toolbar .segments button{padding:6px}
-  #shell:has(.bubble-mode) .select-label select{max-width:128px}
+  #shell:has(.compact-mode) .toolbar{gap:3px 6px}
+  #shell:has(.compact-mode) .toolbar .segments button{padding:6px}
+  #shell:has(.compact-mode) .select-label select{max-width:128px}
 }
 @media(max-width:780px){
-  #shell:has(.bubble-mode) .project-links>a:first-child{display:none}
-  #shell:has(.bubble-mode) .topbar{gap:4px;padding:3px 9px}
-  #shell:has(.bubble-mode) .header-actions{gap:0}
-  #shell:has(.bubble-mode) .toolbar{padding:0 9px 5px;gap:3px 5px;justify-content:space-between}
-  #shell:has(.bubble-mode) .toolbar #viewControl{width:auto;border:0;padding:0}
-  #shell:has(.bubble-mode) .toolbar .segments button{font-size:12px;padding:5px 6px;min-height:36px}
-  #shell:has(.bubble-mode) .periods{padding:0;border:0}
-  #shell:has(.bubble-mode) .signals-toggle{order:1}
-  #shell:has(.bubble-mode) .select-label{order:2;flex-grow:1;min-width:0}
-  #shell:has(.bubble-mode) .select-label select{min-width:0;width:100%;max-width:128px}
-  .bubble-mode.map-section{padding:1px 8px 0}
-  .bubble-mode .map-heading{width:100%;gap:2px 6px;align-items:center;padding:0;min-height:22px}
-  .bubble-mode .insight-strip{gap:1px 8px}
-  .bubble-mode .breadth-copy{gap:1px 6px}
+  #shell:has(.compact-mode) .project-links>a:first-child{display:none}
+  #shell:has(.compact-mode) .topbar{gap:4px;padding:3px 9px}
+  #shell:has(.compact-mode) .header-actions{gap:0}
+  #shell:has(.compact-mode) .toolbar{padding:0 9px 5px;gap:3px 5px;justify-content:space-between}
+  #shell:has(.compact-mode) .toolbar #viewControl{width:auto;border:0;padding:0}
+  #shell:has(.compact-mode) .toolbar .segments button{font-size:12px;padding:5px 6px;min-height:36px}
+  #shell:has(.compact-mode) .periods{padding:0;border:0}
+  #shell:has(.compact-mode) .signals-toggle{order:1}
+  #shell:has(.compact-mode) .select-label{order:2;flex-grow:1;min-width:0}
+  #shell:has(.compact-mode) .select-label select{min-width:0;width:100%;max-width:128px}
+  .compact-mode.map-section{padding:1px 8px 0}
+  .compact-mode .map-heading{width:100%;gap:2px 6px;align-items:center;padding:0;min-height:22px}
+  .compact-mode .insight-strip{gap:1px 8px}
+  .compact-mode .breadth-copy{gap:1px 6px}
   .bubble-mode #bubbleFields{min-height:max(52dvh,calc(100dvh - 360px),calc(var(--bubble-count) * 9px),360px)}
-  .bubble-mode .bubble-tools{gap:4px}
+  .compact-mode .bubble-tools{gap:4px}
 }
 @media(max-width:500px){
-  #shell:has(.bubble-mode) .toolbar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
-  #shell:has(.bubble-mode) .toolbar .segments button{padding-inline:clamp(3px,1.3vw,6px)}
-  #shell:has(.bubble-mode) .periods{justify-self:end}
-  #shell:has(.bubble-mode) .layout-control{width:max-content}
-  #shell:has(.bubble-mode) .select-label select{padding-inline:2px}
-  #shell:has(.bubble-mode) .select-label:last-of-type{justify-content:flex-end}
+  #shell:has(.compact-mode) .toolbar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  #shell:has(.compact-mode) .toolbar .segments button{padding-inline:clamp(3px,1.3vw,6px)}
+  #shell:has(.compact-mode) .periods{justify-self:end}
+  #shell:has(.compact-mode) .layout-control{width:max-content}
+  #shell:has(.compact-mode) .select-label select{padding-inline:2px}
+  #shell:has(.compact-mode) .select-label:last-of-type{justify-content:flex-end}
   .bubble-rotation strong{font-size:11px}
 }
 
@@ -470,7 +470,7 @@ button.social-reading:hover,button.social-reading:focus-visible{background:#243a
 .insight-links button svg{flex:none}
 .insight-links button:hover,.insight-links button:focus-visible{background:#243335;border-color:currentColor;text-decoration:none}
 .insight-links [data-insight=research]{border-color:#28434b;background:#16252a}
-.bubble-mode .insight-strip{gap:3px 8px}
+.compact-mode .insight-strip{gap:3px 8px}
 .bubble-modes,#bubbleReplay{display:flex;align-items:center;gap:3px}
 .bubble-modes{padding:3px;border:1px solid #384449;border-radius:10px;background:#171d20}
 .bubble-modes button,#bubbleReplay button{min-height:28px;padding:4px 10px;color:var(--muted);font-weight:600;white-space:nowrap;border-radius:7px}
@@ -522,12 +522,12 @@ button.social-reading:hover,button.social-reading:focus-visible{background:#243a
 .bubble-tools:has(#bubbleKey button:nth-child(3)) #bubbleFocus .bubble-short{display:inline}
 .bubble-tools #bubbleMotion{margin-left:auto}
 .bubble-tools #bubbleKey:not(:empty)+#bubbleMotion{margin-left:0}
-.orbit-bubble[data-cue]{--glow:var(--ring,var(--turn,#9bcaff))}
-.orbit-bubble[data-cue=confirmed]{--glow:#a0f4dc}
-.orbit-bubble[data-cue=weakening],.orbit-bubble[data-cue=fading]{--glow:#c397ff}
-.orbit-bubble[data-cue=recovering]{--glow:#52e0e7}
-.orbit-bubble[data-cue=volume]{--glow:#f7c758}
-.orbit-bubble[data-reversal=failed]{--glow:#ffa471}
+:is(.orbit-bubble,.tile-hit)[data-cue]{--glow:var(--ring,var(--turn,#9bcaff))}
+:is(.orbit-bubble,.tile-hit)[data-cue=confirmed]{--glow:#a0f4dc}
+:is(.orbit-bubble,.tile-hit)[data-cue=weakening],:is(.orbit-bubble,.tile-hit)[data-cue=fading]{--glow:#c397ff}
+:is(.orbit-bubble,.tile-hit)[data-cue=recovering]{--glow:#52e0e7}
+:is(.orbit-bubble,.tile-hit)[data-cue=volume]{--glow:#f7c758}
+.orbit-bubble[data-reversal=failed],.tile-hit[data-cue=failed]{--glow:#ffa471}
 .orbit-bubble[data-reversal=weakening]{--ring-badge:#d1adff}
 .bubble-halo{position:absolute;inset:-3px;border-radius:50%;pointer-events:none;border:max(1.5px,.45cqi) solid var(--glow);box-shadow:0 0 max(10px,2.4cqi) color-mix(in srgb,var(--glow) 42%,transparent)}
 [data-match=aligned] .bubble-halo,[data-reversal=confirmed] .bubble-halo{border:max(4px,1cqi) double var(--glow);box-shadow:0 0 max(14px,3cqi) color-mix(in srgb,var(--glow) 52%,transparent)}
@@ -629,14 +629,58 @@ button.social-reading:hover,button.social-reading:focus-visible{background:#243a
 #mobileFilters{display:none}
 .map-section:has(#bubbleView:not([hidden])[data-mode=replay])>.breadth-copy{display:none}
 @media(max-width:780px){
-  .bubble-mode #mobileFilters{display:block;color:var(--muted);font-weight:600;min-height:34px}
-  .bubble-mode #mobileFilters:is(.configured,[aria-expanded=true]){color:var(--accent);text-decoration:underline;text-underline-offset:4px}
-  #shell:has(.bubble-mode #mobileFilters[aria-expanded=false]) .toolbar .select-label{display:none}
-  .bubble-mode>.breadth-copy{margin:5px auto 10px;flex:none}
-  .bubble-mode .analysis-nav{gap:8px}
+  .compact-mode #mobileFilters{display:block;color:var(--muted);font-weight:600;min-height:34px}
+  .compact-mode #mobileFilters:is(.configured,[aria-expanded=true]){color:var(--accent);text-decoration:underline;text-underline-offset:4px}
+  #shell:has(.compact-mode #mobileFilters[aria-expanded=false]) .toolbar .select-label{display:none}
+  .compact-mode>.breadth-copy{margin:5px auto 10px;flex:none}
+  .compact-mode .analysis-nav{gap:8px}
 }
 @media(max-width:360px){
-  .bubble-mode .analysis-nav{gap:4px}
-  .bubble-mode #analysisOpen{padding-inline:7px}
-  .bubble-mode .insight-strip .segments button{padding-inline:6px}
+  .compact-mode .analysis-nav{gap:4px}
+  .compact-mode #analysisOpen{padding-inline:7px}
+  .compact-mode .insight-strip .segments button{padding-inline:6px}
 }
+
+/* One live filter strip above the canvas. Only the counters scroll on small screens. */
+.compact-mode:not(.bubble-mode) #bubbleView{flex:none}
+.compact-mode:not(.bubble-mode) .bubble-tools{flex-wrap:nowrap;padding:1px 0 5px}
+.compact-mode:not(.bubble-mode) .bubble-filters{
+  display:flex;align-items:center;min-width:0;gap:6px;flex:1;overflow-x:auto;scrollbar-width:thin;padding-block:2px
+}
+.compact-mode:not(.bubble-mode) .bubble-filters :is(#bubbleFocus,.bubble-rotation,#bubbleKey){flex:none;white-space:nowrap;max-width:none}
+.compact-mode:not(.bubble-mode) #bubbleKey{flex-wrap:nowrap}
+.compact-mode:not(.bubble-mode) #bubbleKey button{white-space:nowrap}
+@container(max-width:1600px){
+  .compact-mode:not(.bubble-mode) #bubbleKey button{padding-inline:6px;gap:4px;font-size:11px}
+  .compact-mode:not(.bubble-mode) :is(.bubble-rotation,#bubbleFocus){gap:4px;padding-inline:5px;font-size:11px}
+}
+.compact-mode #stage{min-height:260px}
+@media(max-width:780px){
+  .compact-mode #stage{flex:none;height:max(370px,100dvh - 270px)}
+}
+@media(max-width:480px){
+  .compact-mode #stage{min-height:calc(var(--tile-count,0) * 9px)}
+}
+.tile-hit:is([data-cue],[data-social])::before{
+  content:"";position:absolute;inset:2px;border-radius:6px;border:2px solid var(--glow);pointer-events:none
+}
+.tile-hit:is([data-match=aligned],[data-reversal=confirmed])::before{border:4px double var(--glow)}
+.tile-hit[data-match=split]::before{border-color:#ffae7a #79dbfc #79dbfc #ffae7a}
+.tile-hit[data-reversal=failed]::before{border:2px dashed #ffa471}
+.tile-hit[data-match=split]{--glow:#ffae7a}
+.tile-signal{
+  position:absolute;top:8px;left:8px;display:flex;align-items:center;gap:5px;max-width:calc(100% - 16px);
+  padding:4px 7px;border-radius:7px;background:#0d1421ee;color:var(--glow);font:700 13px/16px system-ui;
+  white-space:nowrap;overflow:hidden;pointer-events:none
+}
+.tile-signal b{font-size:16px;line-height:1;width:1em;text-align:center}
+.tile-hit[data-social]:not([data-cue]){--glow:#9bcaff}
+.tile-hit[data-social]:not([data-cue])::before{border-style:dotted}
+.tile-failed{color:#ffa471}
+.tile-confirmed{color:#a0f4dc}
+.tile-weakening{color:#d1adff}
+.tile-new{color:var(--gold)}
+.tile-social{color:#9bcaff}
+.tile-signal.small{top:6px;left:6px;padding:2px 4px;gap:3px;border-radius:5px}
+.tile-signal.small>*{font-size:13px}
+#tileTooltip{max-width:min(360px,100% - 16px);line-height:1.45}
