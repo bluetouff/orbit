@@ -418,6 +418,20 @@ const OrbitBubbles=(()=>{
     if(seed.side!==b.dataset.side&&[seed.side,b.dataset.side].every(x=>x==='ahead'||x==='behind')){
       const rect=b.getBoundingClientRect();
       const dx=seed.cx-rect.x-rect.width/2,dy=seed.cy-rect.y-rect.height/2;
+      const field=$('bubbleFields'),bounds=field.getBoundingClientRect();
+      // One short-lived segment per crossing. Keep the labels and BTC target usable.
+      if(field.querySelectorAll('.cross-trail').length<8&&Math.hypot(dx,dy)>4){
+        const trail=el('i','cross-trail');
+        trail.setAttribute('aria-hidden','true');
+        trail.dataset.side=b.dataset.side;
+        trail.style.left=seed.cx-bounds.left+'px';trail.style.top=seed.cy-bounds.top+'px';
+        trail.style.width=Math.hypot(dx,dy)+'px';
+        trail.style.rotate=Math.atan2(-dy,-dx)+'rad';
+        field.append(trail);
+        const fade=trail.animate([{scale:'0 1',opacity:.8},{scale:'1 1',opacity:.6,offset:.55},
+          {scale:'1 1',opacity:0}],{duration:1350,easing:'ease-out'});
+        fade.oncancel=fade.onfinish=()=>trail.remove();
+      }
       b.animate([{transform:'translate('+dx+'px,'+dy+'px)'},{transform:'translate(0,0)'}],
         {duration:750,easing:'cubic-bezier(.22,.7,.25,1)'});
     }
@@ -612,7 +626,7 @@ const OrbitBubbles=(()=>{
   function resetLanes(){
     fields=[];
     const areas=$('bubbleFields');
-    areas.querySelectorAll('.bubble-lane,.bubble-empty').forEach(node=>node.remove());
+    areas.querySelectorAll('.bubble-lane,.bubble-empty,.cross-trail').forEach(node=>node.remove());
     areas.classList.remove('single','solo');
     $('bubbleOthers').replaceChildren();hide();
   }

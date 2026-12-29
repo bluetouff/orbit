@@ -15,6 +15,7 @@
 <script src="observatory.js?v=orbit2-crypto-1" defer></script>
 <script src="radar.js?v=orbit2-crypto-1" defer></script>
 <script src="bubbles.js?v=orbit2-crypto-1" defer></script>
+<script src="pulse.js?v=orbit2-crypto-1" defer></script>
 <script src="landing.js?v=orbit2-crypto-1" defer></script>
 <script src="app.js?v=orbit2-crypto-1" defer></script>
 </head>
@@ -27,6 +28,19 @@
         <a href="?view=home" id="navHome">Home</a>
         <a href="?view=faq" id="navFaq">FAQ</a>
         <a href="docs/en/" data-docs="">Method</a>
+          <button type="button" id="exploreMarket" class="launch-app">
+            <svg class="launch-orbit" aria-hidden="true" viewBox="0 0 84 84" width="84" height="84">
+              <circle cx="42" cy="42" r="32" fill="#082323"/>
+              <g class="launch-track" fill="none" stroke-width="1.5">
+                <ellipse cx="42" cy="42" rx="40" ry="17" stroke="#226b60"/>
+                <path d="M2 42a40 17 0 0 0 80 0" stroke="#89f4dd"/>
+                <circle cx="73" cy="52.75" r="5" fill="#ffcd69" stroke="#102627"/>
+              </g>
+              <path d="M36 32.5a2 2 0 0 1 3-1.7l15 9.5a2 2 0 0 1 0 3.4l-15 9.5a2 2 0 0 1-3-1.7Z" fill="#9bffe1"/>
+            </svg>
+            <span>Launch Orbit<sup>2</sup></span>
+            <svg class="launch-arrow" aria-hidden="true" viewBox="0 0 32 32" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16h24M17 5l11 11-11 11"/></svg>
+          </button>
         <a href="?view=bubbles" class="launch-app">Open Orbit <span aria-hidden="true">↗</span></a>
       </nav>
       <a class="wordmark-note" href="https://l0g.fr/">by l0g Lab</a>
@@ -59,50 +73,45 @@
   </header>
   <main id="workspace" class="workspace">
     <section id="homeIntro" class="home-intro" aria-labelledby="homeTitle" hidden>
-      <div class="atlas-hero">
-        <div class="atlas-copy">
-          <h2 id="homeTitle" class="atlas-kicker">Crypto market / 24h in USD</h2>
-          <button type="button" id="exploreMarket" class="launch-app">
-            <svg class="launch-orbit" aria-hidden="true" viewBox="0 0 84 84" width="84" height="84">
-              <circle cx="42" cy="42" r="32" fill="#082323"/>
-              <g class="launch-track" fill="none" stroke-width="1.5">
-                <ellipse cx="42" cy="42" rx="40" ry="17" stroke="#226b60"/>
-                <path d="M2 42a40 17 0 0 0 80 0" stroke="#89f4dd"/>
-                <circle cx="73" cy="52.75" r="5" fill="#ffcd69" stroke="#102627"/>
-              </g>
-              <path d="M36 32.5a2 2 0 0 1 3-1.7l15 9.5a2 2 0 0 1 0 3.4l-15 9.5a2 2 0 0 1-3-1.7Z" fill="#9bffe1"/>
-            </svg>
-            <span>Launch Orbit<sup>2</sup></span>
-            <svg class="launch-arrow" aria-hidden="true" viewBox="0 0 32 32" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16h24M17 5l11 11-11 11"/></svg>
-          </button>
-          <p class="home-copy">Compare crypto returns with bitcoin, track trading volume and replay the last 24 hours.</p>
-          <div class="home-actions">
-            <button id="buildWatchlist">Build my watchlist <img class="icon" src="icons/star.svg" alt=""></button>
-            <button id="introImport" class="text-button"><img class="icon" src="icons/upload.svg" alt="">Import watchlist</button>
+      <div class="pulse-heading">
+        <div><p class="atlas-kicker">Orbit Pulse · 24H</p><h2 id="homeTitle">Market overview</h2></div>
+        <div class="atlas-source"><span id="atlasTime"></span><a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener noreferrer">Data provided by CoinGecko</a></div>
+      </div>
+      <p id="atlasStatus" role="status">Loading market data</p>
+      <div id="pulseBoard" hidden>
+        <section class="pulse-groups" aria-label="24h changes in USD">
+          <button type="button" data-orbit="bitcoin"><span>Bitcoin · 24H USD</span><strong id="atlasBtc"></strong></button>
+          <div id="pulseBar" aria-hidden="true"></div>
+          <div id="pulseGroups"></div>
+          <div class="pulse-coverage"><b id="atlasAhead"></b> <span>ahead of BTC</span><p id="pulseCoverage"></p></div>
+        </section>
+        <section class="pulse-plot" aria-label="Asset comparison">
+          <div class="pulse-head"><button type="button" id="pulseAsset" aria-haspopup="dialog"></button><div id="pulseExamples"></div></div>
+          <div class="pulse-values">
+            <div><span id="pulseUsdLabel"></span><b id="pulseUsd"></b></div>
+            <div><span>BTC / USD</span><b id="pulseBtc"></b></div>
+            <div><span id="pulseRelLabel"></span><b id="pulseRel"></b></div>
           </div>
-          <p class="atlas-note">Free · No account · Watchlist on your device</p>
-        </div>
-        <div id="atlasSky" role="group" aria-label="24h changes in USD">
-          <svg viewBox="0 0 640 480" aria-hidden="true" fill="none" stroke="currentColor">
-            <ellipse cx="320" cy="240" rx="287" ry="157" transform="rotate(-19 320 240)" stroke-width="1.6"/>
-            <ellipse cx="320" cy="240" rx="228" ry="197" transform="rotate(17 320 240)" stroke-dasharray="4 6"/>
-            <ellipse cx="320" cy="240" rx="270" ry="103" transform="rotate(23 320 240)"/>
-            <ellipse cx="320" cy="240" rx="166" ry="107" transform="rotate(-36 320 240)"/>
-            <ellipse cx="320" cy="240" rx="308" ry="209" transform="rotate(-21 320 240)" stroke-dasharray="1 6"/>
-          </svg>
-          <p id="atlasStatus" role="status">Loading market data</p>
-        </div>
+          <div class="pulse-legend"><span>Rolling 24h change · USD</span><b id="pulseTicker"></b><b>BTC</b></div>
+          <svg id="pulseChart" role="img" aria-label="Asset and bitcoin returns at each observation" viewBox="0 0 640 180"></svg>
+          <p id="pulseEmpty" hidden>No hourly history for this asset in the last 24 hours.</p>
+          <div id="pulseControls"><button type="button" id="pulsePlay"></button><input id="pulseSeek" type="range" min="0" max="24" value="24" aria-label="Observation"><button id="pulseNow" type="button">Latest</button></div>
+          <div id="pulseDate"></div><p id="pulseReading"></p>
+        </section>
       </div>
-      <div class="atlas-source">
-        <span id="atlasTime"></span>
-        <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener noreferrer">Data provided by CoinGecko</a>
+      <div class="home-actions">
+        <button id="buildWatchlist">Build my watchlist <img class="icon" src="icons/star.svg" alt=""></button>
+        <button id="introImport" class="text-button"><img class="icon" src="icons/upload.svg" alt="">Import watchlist</button>
+        <button id="atlasReplay" type="button">Open replay</button>
+        <button id="openSpreads" type="button">Orbit Spreads</button>
+        <span class="atlas-note">Free · No account · Watchlist on your device</span>
       </div>
-      <dl class="atlas-stats">
-        <div><dt>Ahead of BTC</dt><dd id="atlasAhead"></dd></div>
-        <div><dt>Gaining in USD</dt><dd id="atlasUp"></dd></div>
-        <div><dt>Median change</dt><dd id="atlasMedian"></dd></div>
-        <div><dt>Bitcoin in USD</dt><dd id="atlasBtc"></dd></div>
-      </dl>
+      <div class="pulse-signals">
+        <button id="atlasRotation"><b>BTC rotations · 7D</b><span id="atlasRecovery"></span></button>
+        <a href="#sectors"><b>Sector leader</b><span id="atlasLeader"></span></a>
+        <button id="pulseDivergence"><b>Divergences · 24H</b><span id="pulsePattern"></span></button>
+        <a href="#reliability"><b>Signal reliability</b><span id="pulseScore"></span></a>
+      </div>
       <section class="view-gallery" aria-labelledby="galleryTitle">
         <header><h2 id="galleryTitle">Two views of the same market</h2><p>Examples from 29 Dec 2026 · 13:53 UTC · CoinGecko</p></header>
         <div class="view-pair">
@@ -116,11 +125,6 @@
           </article>
         </div>
       </section>
-      <div class="atlas-stories">
-        <button id="atlasRotation"><b>Who is catching up?</b><span id="atlasRecovery"></span><strong>See rotations</strong></button>
-        <a href="#sectors"><b>Which sector leads?</b><span id="atlasLeader"></span><strong>Open Radar</strong></a>
-        <button id="atlasReplay"><b>When did the trend turn?</b><span>Step through the last 24 hours to see when assets switched sides against bitcoin.</span><strong>Open replay</strong></button>
-      </div>
       <a href="?view=faq" class="atlas-help">How do I read Orbit? <span aria-hidden="true">↗</span></a>
     </section>
     <section id="welcome" class="welcome" aria-labelledby="welcomeTitle" hidden>
@@ -321,6 +325,7 @@
     <button data-insight="risk"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5zM12 8v5M12 16v.2"></path></svg>Watchlist risk</button>
     <button data-insight="sentiment"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h5l3-8 4 16 3-8h5"></path></svg>Sentiment</button>
     <button data-insight="journal"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19V9m7 10V4m7 15v-7"></path></svg>Signal results</button>
+    <button data-insight="spreads"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h17l-5-5M21 16H4l5 5"/></svg>Orbit Spreads</button>
     <button data-insight="research"><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6m-5 0v7l-6 9q-1 2 2 2h12q3 0 2-2l-6-9V3M8 14h8"></path></svg>Orbit Research</button></div>
 </dialog>
 <dialog id="insightDialog" aria-labelledby="insightTitle">

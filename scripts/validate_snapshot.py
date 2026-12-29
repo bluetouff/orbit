@@ -4,6 +4,7 @@ import math
 import re
 import sys
 from datetime import datetime
+from pathlib import Path
 
 
 def market_max_age(status):
@@ -707,6 +708,18 @@ def valid_indicators(data, market):
     return True
 
 
+def valid_spreads(data):
+    # Installed alongside the collector, or run from the checkout's scripts directory.
+    here = Path(__file__).resolve().parent
+    if here.name == 'scripts' and str(here.parent) not in sys.path:
+        sys.path.insert(0, str(here.parent))
+    import orbit_spreads
+    try:
+        return orbit_spreads.valid(data.get('spreads'), utc_seconds(data['snapshot']))
+    except (AttributeError, KeyError, ValueError, TypeError, OverflowError):
+        return False
+
+
 def main(path):
     with open(path, encoding="utf-8") as f:
         d = json.load(f)
@@ -729,6 +742,8 @@ def main(path):
         return fail('invalid indicators')
     if not valid_context(d):
         return fail('invalid Bitcoin index or community votes')
+    if 'spreads' in d and not valid_spreads(d):
+        return fail('invalid venue comparisons')
     err = validate_global(d.get("global"))
     if err:
         return fail(err)

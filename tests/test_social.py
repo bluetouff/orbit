@@ -67,6 +67,8 @@ class ContextTests(unittest.TestCase):
             b.build()
             self.assertEqual(fetch.call_count, 9)
         self.assertEqual(snapshots[-2]['votes'], snapshots[-3]['votes'])
+        self.assertEqual(len(snapshots[-2]['spreads']['daily']), 5)
+        self.assertEqual(snapshots[-2]['spreads'], snapshots[-3]['spreads'])
         self.assertEqual(snapshots[-2]['fear_greed'], snapshots[-3]['fear_greed'])
         self.assertTrue(all(v.valid_context(snapshot) for snapshot in snapshots))
         self.assertEqual(v.main(self.root/'orbit.json'), 0)
@@ -98,6 +100,7 @@ class ContextTests(unittest.TestCase):
                 return {'data': [index_row()]}
             self.assertEqual(set(headers), {'x-cg-demo-api-key'})
             self.assertIn('market_data=false', url)
+            self.assertIn('tickers=true', url)
             return pair(url.split('?')[0].split('/')[-1])
         with patch.object(b, 'fetch', side_effect=request) as fetch:
             for n in range(7):

@@ -16,6 +16,7 @@ no client-side secret, self-hosted logos.**
 ```text
 build_snapshot.py            builder (stdlib only): APIs -> /var/lib/orbit/orbit.json + logos
 orbit_indicators.py          private daily statistics and tracked signal outcomes
+orbit_spreads.py             bounded same-pair comparisons from existing data
 orbit_observatory.py         reversal quality, participation, fragility and matched windows
 orbit_radar.py               regimes, baskets, reversals, hourly replay and UTC reports
 orbit_research.py            prospective cohorts, dated macro context and private evidence
@@ -28,6 +29,7 @@ web/
   orbit.svg                  local favicon + brand mark
   app.css                    application styles
   landing.js, landing.css    home and searchable FAQ
+  pulse.js                   24h market groups, asset comparison and hourly replay
   core.js                    normalization, source freshness, signal math, import and layout
   observatory.js             signal reliability, local alerts and briefing
   bubbles.js                 BTC-relative bubble layout and signal filters
@@ -118,8 +120,9 @@ adds that context without changing the crypto collection or price timestamps.
 
 ## Watchlists and Signals
 
-- New visitors see the home introduction, a real-data market preview, FAQ and
-  visible l0g/support links. Preview coins are not added to favorites. Existing
+- Orbit Pulse groups dated 24-hour returns against both USD and bitcoin. Select a
+  group and an asset to inspect its archived observations and signal history.
+  The home page preserves the searchable FAQ and support links. Existing
   watchlists open directly; the Orbit logo returns home without clearing them.
   `?view=home` opens that home explicitly. `?view=faq` opens the searchable help page. Favorites retain the `orbit.favs.v1`
   key and are capped at 50.
@@ -366,7 +369,7 @@ unavailable in the interface even when that coverage check passes.
 
 ## Bubbles, list and statistical reference
 
-The Analysis menu opens all six analytical tools. In Bubbles, bitcoin separates the two groups. Its position adjusts to the space each group needs, and its return stays in USD. Selecting it during replay reads only the archived observation. The blue
+The Analysis menu opens seven analytical tools. Orbit Spreads reuses the five daily CoinGecko Demo responses and can read a local Skip Connect export. The two sources retain separate histories. Missing observations stay unavailable. In Bubbles, bitcoin separates the two groups. Its position adjusts to the space each group needs, and its return stays in USD. Selecting it during replay reads only the archived observation. The blue
 counter isolates gains that lag BTC or losses that beat BTC. The 24H view also
 marks confirmed rebounds and false starts from Radar. Open the market directly
 with `?view=bubbles`. All three layouts preserve the watchlist, horizon and filter.

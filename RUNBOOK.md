@@ -50,6 +50,7 @@ sudo install -o root -g root -m 0644 orbit_indicators.py /opt/orbit/
 sudo install -o root -g root -m 0644 orbit_research.py /opt/orbit/
 sudo install -o root -g root -m 0644 orbit_radar.py /opt/orbit/
 sudo install -o root -g root -m 0644 orbit_observatory.py /opt/orbit/
+sudo install -o root -g root -m 0644 orbit_spreads.py /opt/orbit/
 sudo install -o root -g root -m 0755 scripts/validate_snapshot.py /opt/orbit/validate_snapshot.py
 
 sudo install -d -m 755 /var/www/html/orbit
@@ -698,3 +699,33 @@ For rollback stop the independent reader with
 command printed during activation to restore the previous market release
 and front. A missing reader disables current attention without stopping
 market collection or evaluation of already opened episodes.
+
+## Orbit Pulse and sampled venue comparisons
+
+Use the full release script for the first activation. The collector installs
+`orbit_spreads.py` and the front adds `pulse.js`. Check two successive renewals
+with `python3 scripts/verify_collection.py --bubbles --social --sentiment --spreads`.
+The last flag checks the public schema and reports counts separately. Zero
+eligible comparisons is a valid result.
+
+On the free CoinGecko Demo profile the existing staggered daily vote calls
+request [tickers](https://docs.coingecko.com/demo/reference/coins-id) for BTC,
+ETH, SOL, LINK and TAO. Request counts, quota reserve and cooldowns are unchanged.
+The responses are larger. If votes already ran today, wait for the next UTC
+rotation. Never clear a checkpoint or force a request to populate Spreads.
+
+Skip Connect (Slinky) is optional. No sidecar, chain node, hosted API, port,
+extra job or subscription is installed. When an operator already has a trusted
+Connect export, provide a regular, read-only UTF-8 Prometheus file at
+`/run/orbit-connect/metrics.prom` in a directory outside web roots that the
+collector cannot write. Refresh it atomically. The reader skips links, stale
+files (over 300 seconds), and files over 2,000,000 bytes. It joins
+`side_car_provider_price` and `side_car_provider_last_updated_id` on listed
+providers and direct asset/quote IDs. A timestamp marks provider ingestion.
+Unsupported mappings and incomplete data stay unavailable. No provider payload,
+raw price, path or URL is sent to browsers.
+
+The Connect reader samples at most once per 300 seconds. Each asset keeps up to
+31 accepted observations per source. Only current pairs with compatible quotes
+and at most 60 seconds between timestamps qualify. Verify venue coverage and
+publication rights for any independently supplied export before enabling it.

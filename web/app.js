@@ -95,7 +95,7 @@ function render(){
   const landing=state.onboarding&&!state.picking;
   $('homeIntro').hidden=!landing||faqPage;
   $('homeFaq').hidden=!landing||!faqPage;
-  if(landing)OrbitLanding.update(faqPage);
+  if(landing)OrbitLanding.update(faqPage);else OrbitPulse.stop();
   $('signalsPanel').hidden=state.onboarding||!state.settings.signalsOpen;
   $('workspace').classList.toggle('with-signals',!$('signalsPanel').hidden);
   $('workspace').classList.toggle('with-welcome',state.onboarding&&state.picking);

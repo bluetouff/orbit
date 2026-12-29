@@ -1,7 +1,6 @@
 'use strict';
 // The landing page always uses 24h USD, independently of saved app filters.
 const OrbitLanding=(()=>{
-  const orbits=['bitcoin','ethereum','aave','uniswap','ripple','solana','hyperliquid'];
   const normalize=text=>text.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim();
 
   const screens={
@@ -84,15 +83,12 @@ const OrbitLanding=(()=>{
     });
     document.addEventListener('orbit:language',()=>filterFaq('0',true));
     $('faqBtc').addEventListener('click',()=>openAsset('bitcoin'));
-    $('atlasRotation').addEventListener('click',()=>{explore(false);showAnalysis('rotation');});
+    $('atlasRotation').addEventListener('click',()=>{state.settings={...state.settings,reference:'all'};explore(false);showAnalysis('rotation');});
     $('atlasReplay').addEventListener('click',()=>explore(true));
     $('exploreMarket').addEventListener('click',()=>explore(false));
-    for(const id of orbits){
-      const orb=button('','atlas-orb',()=>openAsset(id));
-      orb.dataset.orbit=id;
-      orb.append(el('b'),el('span'));orb.hidden=true;
-      $('atlasSky').append(orb);
-    }
+    $('openSpreads').addEventListener('click',()=>showAnalysis('spreads'));
+    $('pulseDivergence').addEventListener('click',()=>showAnalysis('divergences'));
+    OrbitPulse.install();
   }
   function explore(replay,layout='bubbles'){
     state.onboarding=false;state.picking=false;state.view='market';
@@ -113,45 +109,7 @@ const OrbitLanding=(()=>{
       $('faqBtc').textContent='BTC  '+pct(btc)+' USD · 24H ↗';
       return;
     }
-    let visible=0;
-    for(const b of $('atlasSky').querySelectorAll('button')){
-      const coin=byId(b.dataset.orbit),v=ready&&coin?currentReturn(coin,'24h'):null;
-      b.hidden=!Number.isFinite(v);
-      if(b.hidden){
-        b.lastElementChild.textContent='';
-        b.removeAttribute('aria-label');b.removeAttribute('title');
-        continue;
-      }
-      visible++;
-      const ticker=coin.symbol.toUpperCase();
-      b.querySelector('b').textContent=ticker;
-      b.lastElementChild.textContent=pct(v);
-      b.classList.toggle('loss',v<0);
-      b.classList.toggle('flat',v===0);
-      if(coin.has_logo&&!b.querySelector('.coin-logo'))b.prepend(coinImage(coin));
-      b.title=coin.name+' · '+date(coin.last_updated);
-      b.setAttribute('aria-label',coin.name+' · '+ticker+' · '+pct(v)+' USD · 24H');
-    }
-    const research=ready?historical()?.research:null;
-    const radar=research?.radar,m=radar?.market;
-    const missing=t('Unavailable');
-    $('atlasStatus').hidden=visible>0;
-    $('atlasStatus').textContent=t(state.loading?'Loading market data':state.error||ready?'Market data unavailable':'Market data is not current');
-    $('atlasTime').textContent=ready?t('Snapshot collected {date}',{date:date(state.snapshot.status?.coingecko_markets?.fetched_at||state.snapshot.snapshot)}):$('atlasStatus').textContent;
-    $('atlasAhead').textContent=m?m.ahead+' / '+m.n:missing;
-    $('atlasUp').textContent=m?m.up+' / '+m.n:missing;
-    $('atlasMedian').textContent=pct(m?.median);
-    $('atlasBtc').textContent=pct(btc);
-    const recovery=ready&&coins().slice(0,100).find(c=>eventsFor(c)?.rotation?.phase==='recovering'&&
-      (state.settings.reference==='all'||!C.referenceGroup(c.id)));
-    $('atlasRecovery').textContent=recovery?t('{symbol} lagged bitcoin for six days, then beat it over the last 24 hours.',{symbol:recovery.symbol.toUpperCase()}):
-      t('Compare the last 24 hours against the previous six days.');
-    const leader=radar?.sectors.find(s=>s.rank===1);
-    $('atlasLeader').textContent=leader?t('{sector} ranks first over 24 hours at {value} against BTC.',{
-      sector:t(OrbitRadar.names[leader.key]),value:pct(leader.now)}):t('Compare seven baskets against bitcoin.');
-    const replay=$('atlasReplay');
-    replay.disabled=!radar?.hours.some(frame=>OrbitBubbles.archive(frame));
-    replay.querySelector('strong').textContent=t(replay.disabled?'Hourly replay unavailable':'Open replay');
+    OrbitPulse.update(ready,btc);
   }
   return {install,update};
 })();

@@ -6,7 +6,7 @@ import json
 import time
 
 from deploy_front import public
-from validate_snapshot import is_crypto, market_max_age, demo_quotes_current, valid_indicators, valid_context, VOTE_IDS
+from validate_snapshot import is_crypto, market_max_age, demo_quotes_current, valid_indicators, valid_context, valid_spreads, VOTE_IDS
 
 
 class CollectionError(ValueError):
@@ -46,6 +46,25 @@ def inspect(data, now):
         if not data.get('indicators') or not valid_indicators(data['indicators'], market):
             raise CollectionError('Missing or inconsistent indicators')
     return result, len(coins)
+
+
+def spreads_summary(data, now):
+    if not valid_spreads(data):
+        raise CollectionError('Missing or invalid venue comparison feed')
+    counts = {}
+    for key, records in data['spreads'].items():
+        count = 0
+        for record in records.values():
+            if not record['samples']:
+                continue
+            sample = record['samples'][-1]
+            if sample['at'] != record['checked'] or sample['at'] > now:
+                continue
+            if (sample['at']//86400 == now//86400 if key == 'daily' else now-sample['from'] <= 600):
+                count += 1
+        counts[key] = count
+    return (f"Spreads: CoinGecko daily {counts['daily']}/5, Connect {counts['connect']}/5 "
+            "current comparisons.")
 
 
 def context_summary(data, now):
@@ -141,10 +160,13 @@ if __name__ == '__main__':
     parser.add_argument('--observatory', action='store_true', help='Require Observatory, Radar and Research updates')
     parser.add_argument('--radar', action='store_true', help='Require the research ledger and radar on each collection')
     parser.add_argument('--research', action='store_true', help='Require two advances of the public research ledger')
+    parser.add_argument('--spreads', action='store_true', help='Validate the venue feed and report current coverage')
     parser.add_argument('--sentiment', action='store_true', help='Report daily coverage independently from market health')
     args = parser.parse_args()
     try:
         snapshot = verify(research=args.research, radar=args.radar, observatory=args.observatory, social=args.social, bubbles=args.bubbles)
+        if args.spreads:
+            print(spreads_summary(snapshot, time.time()))
         if args.sentiment:
             print(context_summary(snapshot, time.time()))
     except Exception as error:

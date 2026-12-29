@@ -43,7 +43,7 @@ class DeployTests(unittest.TestCase):
         assets, pages = d.payload(d.REPO / 'web', REV)
         self.assertIn('core.js', assets)
         self.assertIn('i18n.js', assets)
-        for name in ('landing.js', 'landing.css'):
+        for name in ('landing.js', 'landing.css', 'pulse.js'):
             self.assertIn(name, assets)
             self.assertIn(f'/releases/{REV}/{name}', pages['index.html'].decode())
         self.assertIn('bubbles.js', assets)

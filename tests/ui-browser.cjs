@@ -77,19 +77,33 @@ async function main(){
             nextDue:new Date(Date.parse(since)+horizon*86400000).toISOString(),
             examples:[{id:'test-2',since,change:4.5},{id:'test-3',since,change:-2},{id:'test-4',since:stamp,change:null}]}))});
       }
-      return route.fulfill({json:{snapshot:stamp,coins,indicators,fear_greed,votes,status:{coingecko_markets:{ok:true,policy:'demo-250-v1',fetched_at:stamp},alternative_me:daily,coingecko_votes:daily}}});
+      const checked=Math.floor(Date.parse(stamp)/1000);
+      const spreads={daily:{bitcoin:{checked,samples:[{at:checked,from:checked-12,to:checked-4,low:'Binance',high:'Uniswap V3',bps:20,quote:'USDT'}]}},connect:{}};
+      return route.fulfill({json:{snapshot:stamp,coins,indicators,fear_greed,votes,spreads,status:{coingecko_markets:{ok:true,policy:'demo-250-v1',fetched_at:stamp},alternative_me:daily,coingecko_votes:daily}}});
     });
     await page.goto(origin+'/web/');await page.waitForFunction(()=>state.snapshot);
     assert.match(await page.locator('#exploreMarket').textContent(),/Lancer Orbit2/);
     assert.equal(await page.locator('.view-pair [data-shot]').count(),2);
     assert.equal(await page.locator('footer .l0g-mark').getAttribute('href'),'https://l0g.fr/');
+    assert.equal(await page.locator('#pulseGroups b').evaluateAll(ns=>ns.reduce((sum,n)=>sum+Number(n.textContent),0)),119);
+    await page.locator('#pulseGroups [data-group=middle]').click();
+    assert.equal(await page.locator('#pulseRel').getAttribute('data-tone'),'up');
+    await page.locator('#pulseAsset').click();
+    await page.locator('#assetDialog[open]').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('#pulseDivergence').click();
+    await page.locator('#insightDialog[open]').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('#openSpreads').click();
+    assert.match(await page.locator('#insightContent').innerText(),/Binance .*Uniswap V3/);
+    await page.keyboard.press('Escape');
     await page.locator('[data-orbit=bitcoin]').click();
     assert.equal(await page.locator('#assetIdentity h2').innerText(),'Bitcoin');
     await page.keyboard.press('Escape');
     stale=true;
     await page.reload();await page.waitForFunction(()=>state.snapshot);
     assert.ok(await page.locator('#atlasStatus').isVisible());
-    assert.equal(await page.locator('.atlas-orb:visible').count(),0);
+    assert.ok(await page.locator('#pulseBoard').isHidden());
     assert.equal(await page.locator('#atlasAhead').textContent(),'Indisponible');
     assert.ok(await page.locator('#atlasReplay').isDisabled());
     stale=false;await page.evaluate(()=>refresh());
@@ -119,7 +133,8 @@ async function main(){
       await page.locator('[data-lang='+lang+']').click();
       assert.equal(await page.locator('#faqAnswers details:visible').count(),17);
       assert.match(await page.locator('#faqTitle').innerText(),lang==='fr'?/Comprendre Orbit/:/Understanding Orbit/);
-      assert.ok(await page.locator('.site-nav .launch-app').isVisible());
+      assert.ok(await page.locator('.site-nav a.launch-app').isVisible());
+      assert.ok(await page.locator('#exploreMarket').isHidden());
       const previews=page.locator('#faqAnswers [data-shot]');
       assert.equal(await previews.count(),9);
       for(const preview of await previews.all()){
@@ -666,7 +681,7 @@ async function main(){
     for(const [lang,width] of [['fr',320],['en',1440]]){
       await page.setViewportSize({width,height:820});
       await page.locator('[data-lang="'+lang+'"]').click();
-      assert.equal(await page.locator('.insight-links button svg[aria-hidden=true]').count(),6);
+      assert.equal(await page.locator('.insight-links button svg[aria-hidden=true]').count(),7);
       const support=page.locator('.project-links .support-link');
       assert.equal(await support.getAttribute('href'),lang==='fr'?'https://l0g.fr/soutenir/':'https://l0g.fr/en/support/');
       assert.equal(await support.getAttribute('aria-label'),lang==='fr'?'Donner sur l0g.fr':'Donate on l0g.fr');
@@ -720,7 +735,9 @@ async function main(){
       await page.locator('#replayRun').click();
       await page.waitForFunction(()=>document.getElementById('replaySeek').value==='23',null,{timeout:4500});
       assert.equal(await page.locator('[data-bubble=retired-id]').getAttribute('data-side'),'behind');
+      await page.locator('.cross-trail[data-side=behind][aria-hidden=true]').first().waitFor({state:'attached',timeout:2000});
       await page.locator('#replayExit').click();
+      assert.equal(await page.locator('.cross-trail').count(),0);
       assert.equal(await marketMode.getAttribute('aria-pressed'),'true');
       assert.equal(await page.locator('[data-bubble=retired-id]').count(),0);
       const social=page.locator('#bubbleKey [data-isolate=social]');
@@ -765,6 +782,17 @@ async function main(){
       await page.locator('[data-tf="24h"]').click();
     }
     await page.locator('#homeLink').click();
+    await page.locator('#pulseGroups [data-group=up]').click();
+    await page.locator('#pulseExamples [data-coin=test-2]').click();
+    await page.locator('#pulsePlay').click();
+    await page.evaluate(()=>render());
+    assert.match(await page.locator('#pulsePlay').innerText(),/Pause/);
+    await page.locator('#pulseNow').click();
+    await page.locator('#pulseSeek').press('ArrowLeft');
+    assert.match(await page.locator('#pulseDate').innerText(),/Archive/);
+    assert.ok(await page.locator('#pulseAsset').isDisabled());
+    await page.locator('#pulseNow').click();
+    assert.ok(await page.locator('#pulseAsset').isEnabled());
     await page.locator('#atlasReplay').click();
     assert.ok(await page.locator('#replaySeek').isVisible());
     await page.locator('#replayExit').click();

@@ -17,6 +17,7 @@ import tempfile
 import fcntl
 import stat
 import orbit_health
+import orbit_spreads
 
 
 def collection_profile(path):
@@ -501,6 +502,8 @@ def vote_pair(cid, payload):
 def get_context(previous, allow_votes):
     now = time.time()
     status = previous.get('status') or {}
+    spreads = orbit_spreads.init(previous, now)
+    orbit_spreads.collect_connect(spreads['connect'], now)
     prior = status.get('alternative_me') or {}
     fear = previous.get('fear_greed')
     if prior.get('ok') and fear and parse_ts(fear.get('observed_at')) // DAY == now // DAY:
@@ -532,8 +535,11 @@ def get_context(previous, allow_votes):
                     or (orbit_health.timestamp(row.get('retry_at')) or 0) > now):
                 continue
             try:
-                payload = cg(f'coins/{cid}', dict.fromkeys(('localization', 'tickers', 'market_data',
-                                                            'community_data', 'developer_data', 'sparkline'), 'false'))
+                params = dict.fromkeys(('localization', 'market_data', 'community_data', 'developer_data', 'sparkline'), 'false')
+                params['tickers'] = 'true' if CG_TIER == 'demo' else 'false'
+                payload = cg(f'coins/{cid}', params)
+                if CG_TIER == 'demo':
+                    orbit_spreads.observe(spreads['daily'], cid, orbit_spreads.tickers(cid, payload), time.time(), True)
                 votes[cid] = {**vote_pair(cid, payload), 'ok': True, 'fetched_at': utc_now()}
             except Exception as error:
                 failure = failed_status(row, error, DAY, False, daily=True)
@@ -552,7 +558,7 @@ def get_context(previous, allow_votes):
              and -60 <= time.time() - parse_ts(r.get('fetched_at')) <= DAY + 3600]
     vote_status = {'ok': bool(valid), 'fetched_at': max(valid, default=None), 'ttl': DAY,
                    'covered': len(valid), 'partial': len(valid) < len(VOTE_IDS), **blocked}
-    return {'fear_greed': fear, 'votes': votes}, {'alternative_me': index_status, 'coingecko_votes': vote_status}
+    return {'fear_greed': fear, 'votes': votes, 'spreads': spreads}, {'alternative_me': index_status, 'coingecko_votes': vote_status}
 
 
 def get_macro():
@@ -662,7 +668,8 @@ def publish_crypto_first(markets, status, previous):
                       'status': source_status, 'global': previous.get('global'),
                       'indicators': analysis, 'l0g': previous.get('l0g'),
                       'macro': previous.get('macro'), 'fear_greed': previous.get('fear_greed'),
-                      'votes': previous.get('votes') or {}})
+                      'votes': previous.get('votes') or {},
+                      'spreads': orbit_spreads.init(previous, time.time())})
     return analysis
 
 

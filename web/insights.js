@@ -1,7 +1,7 @@
 'use strict';
 // Deferred alongside app.js. All watchlist operations stay in the current document.
 const insight={view:'rotation',risk:30,journal:1,pair:null,research:24,scope:'all'};
-const insightLabels={radar:'Orbit Radar',rotation:'BTC rotations · 7D',risk:'Watchlist risk',journal:'Signal results',sentiment:'Market sentiment',research:'Orbit Research'};
+const insightLabels={divergences:'Divergences · 24H',spreads:'Orbit Spreads',radar:'Orbit Radar',rotation:'BTC rotations · 7D',risk:'Watchlist risk',journal:'Signal results',sentiment:'Market sentiment',research:'Orbit Research'};
 
 function showAnalysis(view){
   insight.view=view;
@@ -80,6 +80,9 @@ function assetHistory(c,result){
       const line=el('div','metric-line');
       line.append(metric('First six days',pct(r.first)),metric('Last 24 hours',pct(r.day)),metric('7D',pct(r.week)));
       section.append(el('b','phase '+r.phase,C.ROTATIONS[r.phase]),line);
+      const result24=OrbitPulse.score(historical()?.research?.observatory?.reliability,r.phase);
+      if(result24)section.append(insightNote(t('Market history · {hits}/{n} matching directions at +24h · {missed} missing',
+        {hits:result24.stats.hits,n:result24.n,missed:result24.missed})));
       precedent(section,r);
     }else section.append(insightNote('Aligned comparisons unavailable'));
   }
@@ -504,12 +507,72 @@ function renderResearch(box){
   archive.append(el('code','seal',data.hash,false),links);
   const refs=el('div','seal-links');refs.append(api,method);archive.append(refs);box.append(archive);
 }
+function renderDivergences(box){
+  const btc=byId('bitcoin');
+  const model=!state.error&&btc&&OrbitPulse.market(coins(),C.analyze(state.snapshot,'24h'),currentReturn(btc,'24h'));
+  if(!model){box.append(insightNote('Aligned comparisons unavailable'));return;}
+  box.append(insightNote('Full market · 24h USD. Opposing signals and unusually high turnover with little price movement.'));
+  const rows=OrbitPulse.gaps(model,historical()?.research,socialSignal);
+  if(!rows.length)box.append(insightNote('No active signal in this selection.'));
+  for(const item of rows){
+    const {coin,turn,events,social,reversal}=item;
+    const line=button('','episode-link',()=>openAsset(coin.id));
+    const reasons=[turn&&t(C.ROTATIONS[turn.phase]),...events.map(e=>t(e.label)),
+      reversal&&t({weakening:'Losing momentum',confirmed:'Confirmed rebound',failed:'Past false start'}[reversal]),
+      social&&t(C.SOCIAL[social.kind])].filter(Boolean);
+    line.append(el('b','',coin.symbol.toUpperCase(),false),el('span','',reasons.join(' · '),false),
+      el('strong','',OrbitBubbles.percent(item.usd),false));
+    box.append(line);
+  }
+}
+function renderSpreads(box){
+  const feeds=state.error?null:state.snapshot?.spreads;
+  box.append(insightNote('Largest comparable gap, prioritising CEX vs DEX. Same asset and quote, observations up to 60 seconds apart. No fees, liquidity or slippage included.'));
+  const dated=stamp=>date(new Date(stamp*1000).toISOString());
+  const gap=v=>decimal(v,2)+' '+t('bps');
+  const label=v=>v+' ('+(C.DEX.has(v)?'DEX':'CEX')+')';
+  for(const feed of ['connect','daily']){
+    const daily=feed==='daily',source=feeds?.[feed];
+    box.append(el('h3','',daily?'CoinGecko · daily observations':'Slinky / Skip Connect · provider updates'));
+    if(!source||!Object.keys(source).length){
+      box.append(insightNote(daily?'No daily observations yet.':'No recent provider feed.'));
+      continue;
+    }
+    for(const [id,symbol] of Object.entries(C.VOTE_ASSETS)){
+      const sample=source[id],info=C.spreadStats(sample,feed),row=el('section','result-row');
+      box.append(row);
+      if(!info){
+        row.append(el('b','',symbol+' · '+t('No comparable observation'),false));
+        continue;
+      }
+      const {current:s,streak,percentile,n}=info;
+      row.append(el('strong','spread-value',symbol+'/'+s.quote+' · '+gap(s.bps),false),
+        el('p','',label(s.low)+' → '+label(s.high),false),
+        insightNote(t('Low to high · {date} · {seconds}s apart',{date:dated(s.to),seconds:s.to-s.from})));
+      if(streak)row.append(insightNote(t('Same direction at or above 10 bps · {n} consecutive samples',{n:streak})));
+      row.append(insightNote(percentile===null?t('Same pair of venues · {n}/10 prior observations',{n}):
+        t('Percentile {value} · {n} prior observations for this pair of venues',{value:decimal(percentile,0),n})));
+      if(sample.samples.length>1){
+        const history=el('details','spread-history');
+        history.id='spread-'+feed+'-'+id;
+        history.append(el('summary','','Observation history'));
+        for(const point of sample.samples.slice().reverse())history.append(el('p','',
+          dated(point.to)+' · '+point.quote+' · '+point.low+' → '+point.high+' · '+gap(point.bps),false));
+        row.append(history);
+      }
+    }
+  }
+  box.append(insightNote('A basis point is 0.01%. Provider timestamps cannot establish which exchange moved first.'));
+}
 function renderInsight(){
   const box=$('insightContent'),dialog=$('insightDialog'),scroll=dialog.scrollTop;
   const focus=box.contains(document.activeElement)?document.activeElement.id:null;
+  const expanded=Array.from(box.querySelectorAll('details.spread-history[open]'),el=>el.id);
   $('insightTitle').textContent=t(insightLabels[insight.view]);box.replaceChildren();
   if(insight.view==='radar')OrbitRadar.render(box);
   else if(insight.view==='rotation')renderRotations(box);
+  else if(insight.view==='spreads'){renderSpreads(box);for(const id of expanded)if($(id))$(id).open=true;}
+  else if(insight.view==='divergences')renderDivergences(box);
   else if(insight.view==='research')renderResearch(box);
   else if(insight.view==='risk')renderRisk(box);
   else if(insight.view==='sentiment'){renderAttention(box);renderBitcoinIndex(box);renderVotes(box);}

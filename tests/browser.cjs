@@ -30,10 +30,8 @@ async function main(){
     assert.equal(await page.locator('#homeIntro').isVisible(),true);
     assert.equal(await page.locator('#homeFaq details').count(),17);
     assert.equal(await page.locator('.project-links .support-link').isVisible(),true);
-    const n=await page.evaluate(()=>[...document.querySelectorAll('.atlas-orb')].filter(b=>{
-      const c=byId(b.dataset.orbit);return c&&Number.isFinite(currentReturn(c,'24h'));
-    }).length);
-    assert.equal(await page.locator('.atlas-orb:visible').count(),n);
+    assert.ok(await page.locator('#pulseBoard').isVisible()||await page.locator('#atlasStatus').isVisible());
+    assert.ok(await page.locator('#exploreMarket').isVisible());
     assert.equal(await page.locator('#watchCount').textContent(),'0');
     await page.locator('#buildWatchlist').click();
     // Build a real-data watchlist through the actual onboarding controls.
@@ -112,7 +110,7 @@ async function main(){
     await testPage.route('**/data.json',r=>mode==='offline'?r.abort():r.fulfill({json:mode==='stale'?{...fixture,snapshot:'2020-01-01T00:00:00Z'}:fixture}));
     await testPage.goto(origin+'/web/');await testPage.waitForFunction(()=>!state.loading);
     assert.equal(await testPage.locator('#atlasStatus').innerText(),'Market data unavailable');
-    assert.equal(await testPage.locator('.atlas-orb:visible').count(),0);
+    assert.ok(await testPage.locator('#pulseBoard').isHidden());
     assert.equal(await testPage.locator('#atlasBtc').innerText(),'Unavailable');
     mode='fresh';await testPage.evaluate(()=>refresh());await testPage.locator('#buildWatchlist').click();await testPage.waitForSelector('.coin-choice');
     assert.equal(await testPage.locator('#welcomeResults img[src="x"]').count(),0);

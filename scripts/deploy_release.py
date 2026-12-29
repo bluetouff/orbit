@@ -22,6 +22,7 @@ INSTALL = Path('/opt/orbit')
 SNAPSHOT = Path('/var/lib/orbit/orbit.json')
 ENV_FILE = Path('/etc/orbit/orbit.env')
 FILES = {'build_snapshot.py': 'build_snapshot.py', 'orbit_health.py': 'orbit_health.py',
+         'orbit_spreads.py': 'orbit_spreads.py',
          'orbit_observatory.py': 'orbit_observatory.py',
          'orbit_research.py': 'orbit_research.py', 'orbit_radar.py': 'orbit_radar.py',
          'orbit_indicators.py': 'orbit_indicators.py', 'validate_snapshot.py': 'scripts/validate_snapshot.py',
@@ -203,7 +204,10 @@ def check_restore(backup, record):
     check_kraken_restore(backup, record)
     if 'collection.profile' not in record['files'] and read_installed('collection.profile') is not None:
         raise ValueError('Use the profile activation backup before rolling back an older release')
-    radar_files = set(FILES) - {'orbit_observatory.py'}
+    observatory_files = set(FILES) - {'orbit_spreads.py'}
+    if 'orbit_spreads.py' not in record['files'] and read_installed('orbit_spreads.py') is not None:
+        raise ValueError('Restore the spreads release before an older backup')
+    radar_files = observatory_files - {'orbit_observatory.py'}
     if 'orbit_observatory.py' not in record['files'] and read_installed('orbit_observatory.py') is not None:
         raise ValueError('Restore the observatory release before an older backup')
     existing = radar_files - {'orbit_radar.py'}
@@ -213,7 +217,7 @@ def check_restore(backup, record):
     if 'orbit_research.py' not in record['files'] and read_installed('orbit_research.py') is not None:
         raise ValueError('Restore the research release before an older backup')
     legacy = prior - {'orbit_indicators.py'}
-    if set(record['files']) not in (set(FILES), radar_files, existing, prior, legacy, legacy - {'collection.profile'}, legacy - {'orbit_health.py'}, legacy - {'orbit_health.py', 'collection.profile'}, {'build_snapshot.py', 'validate_snapshot.py'}):
+    if set(record['files']) not in (set(FILES), observatory_files, radar_files, existing, prior, legacy, legacy - {'collection.profile'}, legacy - {'orbit_health.py'}, legacy - {'orbit_health.py', 'collection.profile'}, {'build_snapshot.py', 'validate_snapshot.py'}):
         raise ValueError('Unexpected collector rollback manifest')
     if 'orbit_indicators.py' not in record['files'] and read_installed('orbit_indicators.py') is not None:
         raise ValueError('Restore the indicators release before an older backup')
@@ -331,6 +335,8 @@ def validate_collected(started, require_new=False):
                 raise CollectionNotReady('No verified radar data; rolling back')
             if (data['indicators']['research'].get('observatory') or {}).get('version') != 1:
                 raise CollectionNotReady('No verified observatory data; rolling back')
+            if 'spreads' not in data:
+                raise CollectionNotReady('Missing venue comparison feed; rolling back')
             # The timer is paused. Verify the public file before switching entry pages.
             if front.public('/data.json')[0] != SNAPSHOT.read_bytes():
                 raise CollectionNotReady('Public indicator snapshot differs from the collector output')

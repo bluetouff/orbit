@@ -54,6 +54,13 @@ class ReleaseTests(unittest.TestCase):
 
     def test_previous_manifest_protects_newer_modules(self):
         backup, record = release.create_backup(REV)
+        del record['files']['orbit_spreads.py']
+        release.check_restore(backup, record)
+        module = self.install/'orbit_spreads.py'
+        module.write_bytes(b'new module')
+        with self.assertRaisesRegex(ValueError,'spreads release'):
+            release.check_restore(backup, record)
+        module.unlink()
         del record['files']['orbit_observatory.py']
         release.check_restore(backup, record)
         module = self.install/'orbit_observatory.py'
@@ -269,6 +276,9 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(release.CollectionNotReady, 'observatory data'):
             check(now.timestamp() - 1)
         data['indicators']['research']['observatory'] = {'version': 1}
+        with self.assertRaisesRegex(release.CollectionNotReady, 'venue comparison feed'):
+            check(now.timestamp() - 1)
+        data['spreads'] = {'daily': {}, 'connect': {}}
         with self.assertRaisesRegex(release.CollectionNotReady, 'Public indicator snapshot differs'):
             check(now.timestamp() - 1, b'{}')
         check(now.timestamp() - 1)

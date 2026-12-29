@@ -705,3 +705,10 @@ footer a.l0g-mark{
   .legal-nav>div{justify-content:flex-start;gap:12px}
   .legal-foot .l0g-mark{align-self:flex-start}
 }
+
+.cross-trail{position:absolute;height:3px;transform-origin:left center;pointer-events:none;z-index:2;border-radius:4px;
+  color:#77ecc8;background:linear-gradient(90deg,transparent,currentColor)}
+.cross-trail[data-side=behind]{color:#ff9097}
+.spread-history summary{cursor:pointer;color:var(--accent);padding-block:6px}
+.spread-history p{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.spread-value{color:var(--cyan);font-size:18px;font-weight:650}

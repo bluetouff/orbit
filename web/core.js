@@ -32,6 +32,46 @@
   const isXstock = c => c?.asset_type==='xstock'||/(?:^kraken-|xstocks?$)/i.test(c?.id||'')||/\bxstocks?\b/i.test(c?.name||'');
   const assetSource = () => 'coingecko_markets';
   const VOTE_ASSETS=Object.freeze({bitcoin:'BTC',ethereum:'ETH',solana:'SOL',chainlink:'LINK',bittensor:'TAO'});
+  const DEX=new Set(['Raydium','Uniswap V3','Uniswap Base','Osmosis']);
+  const venues=new Set([...DEX,'Binance','Coinbase','Bitstamp','Kraken','OKX','KuCoin','Gate','Bybit']);
+  function normalizeSpreads(data,at){
+    if(!data||!Number.isFinite(at)||!data.daily||!data.connect||Object.keys(data).length!==2)return null;
+    const result={daily:{},connect:{}};
+    for(const feed of ['daily','connect']){
+      if(typeof data[feed]!=='object'||Array.isArray(data[feed]))return null;
+      for(const [cid,record] of Object.entries(data[feed])){
+        if(!Object.hasOwn(VOTE_ASSETS,cid)||!record||Object.keys(record).length!==2)return null;
+        const {checked,samples}=record;
+        if(!Number.isSafeInteger(checked)||checked<=0||checked>at/1000||!Array.isArray(samples)||samples.length>31)return null;
+        let prior=0,end=0;
+        for(const s of samples){
+          if(!s||Object.keys(s).length!==7||s.from<=end||![s.at,s.from,s.to].every(Number.isSafeInteger)||s.at<=prior||s.at>checked||
+             s.from<s.at-300||s.to>s.at||s.from>s.to||s.to-s.from>60||
+             prior&&(feed==='daily'?Math.floor(s.at/86400)===Math.floor(prior/86400):s.at-prior<300)||
+             !venues.has(s.low)||!venues.has(s.high)||s.low===s.high||!['USD','USDT','USDC'].includes(s.quote)||
+             !Number.isFinite(s.bps)||s.bps<0||s.bps>10000)return null;
+          if(feed==='daily'&&[s.low,s.high].includes('Uniswap Base'))return null;
+          prior=s.at;end=s.to;
+        }
+        result[feed][cid]={checked,samples};
+      }
+    }
+    return result;
+  }
+  function spreadStats(record,feed,now=Date.now()){
+    const current=record?.samples.at(-1),daily=feed==='daily',at=now/1000;
+    if(!current||current.at!==record.checked||!Number.isFinite(at)||at<current.at||
+       (daily?Math.floor(at/86400)!==Math.floor(current.at/86400):at-current.from>600))return null;
+    const same=s=>s.quote===current.quote&&[current.low,current.high].includes(s.low)&&[current.low,current.high].includes(s.high);
+    const previous=record.samples.slice(0,-1).filter(same);
+    const percentile=previous.length>=10?100*previous.filter(s=>s.bps<=current.bps).length/previous.length:null;
+    let streak=0,later=current;
+    for(const row of record.samples.slice().reverse()){
+      if(!same(row)||row.low!==current.low||row.bps<10||later.at-row.at>(daily?90000:420))break;
+      streak++;later=row;
+    }
+    return {current,streak,percentile,n:previous.length};
+  }
   function currentVote(snapshot,id,now=Date.now()){
     const row=snapshot?.votes?.get(id);
     if(!row||snapshot.status.coingecko_votes?.ok!==true)return null;
@@ -91,7 +131,7 @@
       &&['Extreme Fear','Fear','Neutral','Greed','Extreme Greed'].includes(index.label)?
       {value:index.value,label:index.label,observed_at:index.observed_at,week:delta(index.change_7d),month:delta(index.change_30d)}:null;
     const g=d.global;
-    return {coins,status,macro,fear,votes,indicators:normalizeIndicators(d.indicators,status.coingecko_markets),snapshot:time(d.snapshot)!==null?d.snapshot:null,
+    return {coins,status,macro,fear,votes,spreads:normalizeSpreads(d.spreads,time(d.snapshot)),indicators:normalizeIndicators(d.indicators,status.coingecko_markets),snapshot:time(d.snapshot)!==null?d.snapshot:null,
       global:{cap:num(g?.total_market_cap?.usd,0),change:num(g?.market_cap_change_percentage_24h_usd,-100,100),
         btc:num(g?.market_cap_percentage?.btc,0,100)}};
   }
@@ -477,5 +517,5 @@
     const logo=hasLogo?Math.max(0,Math.min(iw*.53,ih-font-gap,ih*.58)):0;
     return {pad,font:hasLogo?font:Math.min(iw/6.5,ih*.45),logo,gap};
   }
-  return {TF,ID,SOCIAL,normalizeSocial,VOTE_ASSETS,currentVote,MAX_FAV,MIN_PEERS,DEFAULTS,ROTATIONS,PATTERNS,HISTORY,breadth,activityPattern,pairCorrelation,dailyRange,REFERENCE_REVIEW,REFERENCE_SOURCES,referenceGroup,sortedCoins,text,num,time,isXstock,assetSource,quoteState,normalizeSnapshot,sourceState,stats,analyze,settings,importWatchlist,mergeWatchlist,squarify,tileContent};
+  return {TF,ID,DEX,normalizeSpreads,spreadStats,SOCIAL,normalizeSocial,VOTE_ASSETS,currentVote,MAX_FAV,MIN_PEERS,DEFAULTS,ROTATIONS,PATTERNS,HISTORY,breadth,activityPattern,pairCorrelation,dailyRange,REFERENCE_REVIEW,REFERENCE_SOURCES,referenceGroup,sortedCoins,text,num,time,isXstock,assetSource,quoteState,normalizeSnapshot,sourceState,stats,analyze,settings,importWatchlist,mergeWatchlist,squarify,tileContent};
 });

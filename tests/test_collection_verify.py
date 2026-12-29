@@ -22,6 +22,21 @@ def snapshot(offset=0):
 
 
 class VerifyTests(unittest.TestCase):
+    def test_spreads_are_validated_and_counted_by_feed_age(self):
+        data = snapshot()
+        with self.assertRaises(verify.CollectionError):
+            verify.spreads_summary(data, NOW)
+        sample = dict(at=NOW, low='Kraken', high='Coinbase', quote='USD', bps=5,
+                      **{'from': NOW-8, 'to': NOW})
+        data['spreads'] = {key: {'bitcoin': dict(checked=NOW, samples=[sample])}
+                           for key in ('daily', 'connect')}
+        self.assertIn('daily 1/5, Connect 1/5', verify.spreads_summary(data, NOW))
+        self.assertIn('daily 1/5, Connect 0/5', verify.spreads_summary(data, NOW+601))
+        self.assertIn('daily 0/5, Connect 0/5', verify.spreads_summary(data, NOW+86400))
+        sample['quote'] = 'BTC'
+        with self.assertRaises(verify.CollectionError):
+            verify.spreads_summary(data, NOW)
+
     def test_daily_context_needs_both_real_dates_and_vote_pairs(self):
         data = snapshot()
         self.assertIn('LIMITED', verify.context_summary(data, NOW))

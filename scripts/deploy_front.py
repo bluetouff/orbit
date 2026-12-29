@@ -94,7 +94,7 @@ class ReleaseHTML(HTMLParser):
 def payload(web, revision):
     if not SHA.fullmatch(revision):
         raise ValueError('A full 40-character Git revision is required')
-    names = ['app.js', 'core.js', 'i18n.js', 'insights.js', 'radar.js', 'observatory.js', 'bubbles.js', 'landing.js', 'landing.css', 'app.css', 'orbit.svg', 'icons/LICENSE']
+    names = ['app.js', 'core.js', 'i18n.js', 'insights.js', 'radar.js', 'observatory.js', 'bubbles.js', 'pulse.js', 'landing.js', 'landing.css', 'app.css', 'orbit.svg', 'icons/LICENSE']
     icons = sorted(str(p.relative_to(web)) for p in (web / 'icons').glob('*.svg'))
     if not icons:
         raise ValueError('Missing local icons')
