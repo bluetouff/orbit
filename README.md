@@ -171,8 +171,10 @@ adds that context without changing the crypto collection or price timestamps.
   [CoinGecko community votes](https://docs.coingecko.com/demo/reference/coins-id) cover BTC, ETH, SOL, LINK and TAO.
   The date refers to retrieval. The vote count is unknown. Neither feed changes market signals.
   FRED observation dates are separate from collection times.
-- A [private Bluesky experiment](RUNBOOK.md#private-bluesky-pilot) runs independently for 14 days.
-  It never sends posts, personal identifiers or experimental scores to the public application.
+- [Hourly Bluesky attention](RUNBOOK.md#hourly-bluesky-attention) follows ten assets independently
+  of the original 14-day pilot. The 24H bubble filter highlights qualified changes in distinct
+  authors. Research measures each new episode at +1H, +24H and +7D. Directional tone stays private.
+  New installations need at least 24 qualifying reference hours and one further closed hour.
 - Display preferences use `orbit.settings.v2`. JSON import/export stays local;
   imports are bounded to 16 KB / 50 coins and require merge or replace confirmation.
 - A private rolling SQLite store tracks new episodes on the full reference,

@@ -58,18 +58,25 @@ function toggleCoin(id){
   if(state.activeCoin===id)renderAsset();
 }
 function changeSetting(key,value){state.settings=C.settings({...state.settings,[key]:value});save();render();}
-const narrow=matchMedia('(max-width:780px)');
+const compactLinks=matchMedia('(max-width:1439px)'),wideBar=matchMedia('(min-width:1260px)');
 function placeInsights(){
   const section=document.querySelector('.map-section'),brief=$('orbitBrief');
   const bubbles=section.classList.contains('bubble-mode');
   if(bubbles&&section.lastElementChild!==brief)section.append(brief);
   if(!bubbles&&section.firstElementChild!==brief)section.prepend(brief);
   const links=section.querySelector('.insight-links'),strip=section.querySelector('.insight-strip');
-  if(bubbles&&narrow.matches){
+  const header=document.querySelector('.app-header'),bar=$('toolbar'),heading=section.querySelector('.map-heading');
+  if(bubbles&&wideBar.matches){
+    if(bar.parentElement===header)$('homeLink').after(bar);
+  }else if(bar.parentElement!==header)header.append(bar);
+  if(bubbles){
+    if(heading.parentElement!==strip)strip.prepend(heading);
+  }else if(heading.parentElement!==section)strip.before(heading);
+  if(bubbles&&compactLinks.matches){
     if(links.parentElement!==section)brief.before(links);
   }else if(links.parentElement!==strip)strip.append(links);
 }
-narrow.addEventListener('change',placeInsights);
+for(const query of [compactLinks,wideBar])query.addEventListener('change',placeInsights);
 function render(){
   state.analysis=C.analyze(state.snapshot,state.settings.tf,Date.now(),state.settings.reference);
   $('shell').classList.toggle('onboarding',state.onboarding);
@@ -116,7 +123,7 @@ function render(){
   $('mapTitle').textContent=t(state.onboarding?(state.selected.size?'Your selection':'Market preview'):state.view==='market'?'Crypto market':'Watchlist');
   const list=mapCoins(),returns=list.filter(c=>displayBase()==='USD'||c.id!=='bitcoin').map(displayReturn).filter(Number.isFinite);
   const missing=state.view==='fav'?state.selected.size-sourceCoins().length:0;
-  $('mapSummary').textContent=t(list.length===1?'{n} asset':'{n} assets',{n:list.length})+(missing?t(' · {n} unavailable',{n:missing}):'')+(returns.length?t(' · mean {value}',{value:pct(returns.reduce((a,b)=>a+b,0)/returns.length)})+' '+displayBase():'');
+  $('mapSummary').textContent=t(list.length===1?'{n} asset':'{n} assets',{n:list.length})+(missing?t(missing===1?' · 1 unavailable':' · {n} unavailable',{n:missing}):'')+(returns.length?t(' · mean {value}',{value:pct(returns.reduce((a,b)=>a+b,0)/returns.length)})+' '+displayBase():'');
   $('periodCaption').textContent=t('{period} performance · {base}',{period:t(periods[state.settings.tf]),base:displayBase()});
   OrbitRadar.visit();OrbitRadar.brief();
   renderBreadth();
@@ -378,6 +385,8 @@ function renderAssetSignals(c){
   const result=eventsFor(c),section=el('section','asset-signals'),summary=el('div','signal-summary');
   summary.append(el('h3','',result?.available?(result.events.length?t(result.events.length>1?'{n} signals detected':'{n} signal detected',{n:result.events.length}):'No thresholds crossed'):'Signals unavailable'),el('span','',state.settings.tf.toUpperCase()));
   section.append(summary);
+  const attention=socialSignal(c);
+  if(attention)section.append(el('p','social-reading','Bluesky · '+socialLabel(attention),false));
   const comparisons=el('div','asset-comparisons'),relative=result?.relativeBTC;
   for(const [key,label,value] of [['btc','vs BTC',relative?.value],['median','vs market median',result?.medianGap]]){
     const item=metric(label,Number.isFinite(value)?key==='btc'?pct(value):(value>=0?'+':'')+decimal(value)+' '+t('pp'):'N/A');item.dataset.comparison=key;

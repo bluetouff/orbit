@@ -247,7 +247,7 @@ html.legal-html,html.legal-html body{min-height:100%;height:auto;overflow:auto}.
 .layout-control [data-layout=bubbles]::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:6px -4px 0 -1px var(--cyan),6px 4px 0 -2px var(--gold);margin-right:5px}
 #bubbleView{display:flex;flex-direction:column;position:relative;min-width:0;flex:1 0 auto;container-type:inline-size;font-variant-numeric:tabular-nums}
 .bubble-tools,#bubbleKey,#bubbleBenchmark,#bubbleFocus,#bubbleOthers,.bubble-title{display:flex;align-items:center}
-.bubble-tools{gap:6px 14px;padding:3px 0 12px;flex-wrap:wrap;font-size:12px}
+.bubble-tools{gap:5px 9px;padding:3px 0 7px;flex-wrap:wrap;font-size:12px}
 #bubbleBenchmark,#bubbleFocus{gap:7px;min-height:34px;border-radius:20px;padding:4px 11px 4px 6px}
 #bubbleBenchmark{background:#242729;color:var(--ink);border:1px solid #393d40}
 #bubbleBenchmark b{font-weight:650;color:#ffca73}
@@ -256,6 +256,7 @@ html.legal-html,html.legal-html body{min-height:100%;height:auto;overflow:auto}.
 #bubbleFocus b{background:#25424c;font-size:13px;border-radius:16px;min-width:24px;padding:2px 6px;text-align:center}
 .bubble-action{font-size:16px;margin-left:2px}
 #bubbleFocus span:first-of-type{font-weight:550}
+#bubbleFocus .bubble-short{display:none}
 #bubbleFocus[aria-pressed=true]{color:#10252c;background:var(--cyan)}
 #bubbleFocus[aria-pressed=true] b{color:#e8faff}
 #bubbleBenchmark:hover,#bubbleFocus:hover{border-color:var(--ink)}
@@ -270,7 +271,7 @@ html.legal-html,html.legal-html body{min-height:100%;height:auto;overflow:auto}.
 #bubbleKey .bubble-confirmed,#bubbleKey .bubble-failed{--ring:var(--ring-badge)}
 #bubbleKey .bubble-confirmed::before{content:"✓";background:var(--ring)}
 #bubbleKey .bubble-failed::before{content:"×";background:var(--ring)}
-.orbit-bubble .bubble-badge{position:absolute;top:3%;left:3%;width:clamp(12px,22cqi,21px);font-size:clamp(10px,16cqi,16px);background:var(--ring-badge);border:none;box-shadow:0 0 0 1.5px var(--bg);z-index:1}
+.orbit-bubble .bubble-badge{position:absolute;top:15%;left:15%;translate:-50% -50%;width:clamp(12px,22cqi,21px);font-size:clamp(10px,16cqi,16px);background:var(--ring-badge);border:none;box-shadow:0 0 0 1.5px var(--bg);z-index:1}
 .bubble-anomaly,[data-signal-ring=anomaly]{--ring:var(--gold)}
 .bubble-pattern,[data-signal-ring=pattern]{--ring:var(--cyan)}
 #bubbleFields{display:flex;min-height:clamp(280px,calc(var(--bubble-count) * 4.1px),410px);flex:1 0 auto;gap:8px}
@@ -289,12 +290,11 @@ html.legal-html,html.legal-html body{min-height:100%;height:auto;overflow:auto}.
 .orbit-bubble[data-tone=up]{--rgb:98 238 174;--shade:#10352c}
 .orbit-bubble[data-tone=down]{--rgb:255 118 132;--shade:#421f2a}
 .orbit-bubble[data-tone=missing]{--rgb:126 138 149;--shade:#191f23}
-.orbit-bubble .coin-logo{width:28cqi;height:28cqi;margin-bottom:3cqi;background:transparent}
-.orbit-bubble .bubble-name{font-weight:700;font-size:min(34px,var(--ticker-fit));color:#fff}
-.orbit-bubble .bubble-return{font-weight:600;margin-top:3cqi;font-size:min(24px,var(--return-fit));color:color-mix(in srgb,rgb(var(--rgb)),white 47%)}
+.orbit-bubble .coin-logo{width:min(23cqi,64px);height:min(23cqi,64px);margin-bottom:2cqi;background:transparent}
+.orbit-bubble .bubble-name{font-weight:750;font-size:min(72px,var(--ticker-fit));letter-spacing:-.025em;color:#fff;white-space:nowrap}
+.orbit-bubble .bubble-return{font-weight:600;margin-top:2cqi;font-size:min(42px,var(--return-fit));color:color-mix(in srgb,rgb(var(--rgb)),white 47%)}
 .orbit-bubble[data-size=normal] .coin-logo,
-.orbit-bubble[data-size=small] .bubble-return,.orbit-bubble[data-size=small]:has(img) .bubble-name{display:none}
-.orbit-bubble[data-size=small] .coin-logo{width:64cqi;height:64cqi;margin:0}
+.orbit-bubble[data-size=small] :is(.bubble-return,.coin-logo){display:none}
 .orbit-bubble[data-signal-ring]::before{content:"";position:absolute;inset:-1.5px;border:2px solid var(--ring);border-radius:50%;box-shadow:0 0 10px color-mix(in srgb,var(--ring),transparent 66%)}
 .orbit-bubble[data-signal-ring]::after{content:"";position:absolute;right:10%;top:10%;width:clamp(5px,10cqi,10px);aspect-ratio:1;border-radius:50%;background:var(--ring);box-shadow:0 0 0 2px var(--bg)}
 .orbit-bubble:hover,.orbit-bubble:focus-visible{outline:2px solid white;outline-offset:1px;z-index:2;filter:brightness(1.18)}
@@ -329,19 +329,17 @@ html.legal-html,html.legal-html body{min-height:100%;height:auto;overflow:auto}.
 #bubbleMotion:hover{border-color:var(--accent)}
 #bubbleMotion::before{content:"";width:0;height:0;border-left:9px solid var(--accent);border-top:6px solid transparent;border-bottom:6px solid transparent}
 #bubbleMotion[data-enabled=true]::before{height:11px;width:9px;border:solid var(--accent);border-width:0 3px}
-#bubbleRotations{display:flex;align-items:stretch;flex-wrap:wrap;gap:8px;margin-bottom:10px;font-size:12px}
-.bubble-time{display:flex;flex-direction:column;justify-content:center;gap:2px;color:var(--ink);padding:0 10px 0 2px}
-.bubble-time span{font-size:11px;color:var(--muted)}
+#bubbleRotations{display:contents;font-size:12px}
 [data-turn=recovering],.bubble-rotation[data-isolate=recovering]{--turn:#76e3ff;--turn-bg:28 98 133}
 [data-turn=fading],.bubble-rotation[data-isolate=fading]{--turn:#d1adff;--turn-bg:107 72 146}
-.bubble-rotation{flex:1 0 auto;min-width:0;max-width:100%;min-height:44px;display:grid;grid-template-columns:auto auto auto 1fr auto;align-items:center;text-align:left;gap:7px;color:var(--turn);border:1px solid rgb(var(--turn-bg)/.74);border-radius:11px;background:linear-gradient(110deg,rgb(var(--turn-bg)/.32),rgb(var(--turn-bg)/.09));padding:6px 12px}
+.bubble-rotation{min-width:0;max-width:100%;min-height:34px;display:grid;grid-template-columns:auto auto auto 1fr auto;align-items:center;text-align:left;gap:7px;color:var(--turn);border:1px solid rgb(var(--turn-bg)/.74);border-radius:11px;background:linear-gradient(110deg,rgb(var(--turn-bg)/.32),rgb(var(--turn-bg)/.09));padding:4px 8px}
 .bubble-rotation:hover,.bubble-rotation[aria-pressed=true]{border-color:var(--turn);background-color:rgb(var(--turn-bg)/.44)}
 .bubble-rotation[aria-pressed=true] .bubble-arrow{background:var(--ink)}
-.bubble-rotation strong{color:var(--ink);text-align:right;padding-left:9px;overflow-wrap:anywhere;max-width:100%;font-size:13px}
+.bubble-rotation strong{color:var(--ink);text-align:right;padding-left:2px;overflow-wrap:anywhere;max-width:100%;font-size:13px}
 .bubble-total{font-weight:650;background:rgb(var(--turn-bg)/.52);border-radius:20px;padding:1px 6px}
 .bubble-pair{white-space:nowrap}
 .bubble-arrow{display:grid;place-items:center;line-height:1;border-radius:50%;background:var(--turn);color:#0a171f;font-size:15px;font-weight:800;width:20px;aspect-ratio:1}
-.orbit-bubble>.bubble-arrow{position:absolute;bottom:2%;right:2%;width:clamp(12px,22cqi,20px);font-size:clamp(10px,16cqi,16px);box-shadow:0 0 0 1.5px var(--bg);z-index:1}
+.orbit-bubble>.bubble-arrow{position:absolute;bottom:15%;right:15%;translate:50% 50%;width:clamp(12px,22cqi,20px);font-size:clamp(10px,16cqi,16px);box-shadow:0 0 0 1.5px var(--bg);z-index:1}
 .orbit-bubble[data-turn]:not([data-signal-ring],:focus-visible,:hover){outline:1.5px solid var(--turn);outline-offset:1px}
 .bubble-orbit{animation:bubble-orbit 6s linear infinite paused;position:absolute;inset:-2px;border-radius:50%;color:var(--ring-badge,var(--ring,var(--turn)));box-shadow:0 0 12px color-mix(in srgb,currentColor,transparent 55%);border:1px solid currentColor;pointer-events:none}
 .bubble-orbit::after{content:"";position:absolute;left:50%;top:0;width:clamp(4px,7cqi,7px);aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:currentColor;box-shadow:0 0 6px currentColor}
@@ -351,18 +349,104 @@ html.legal-html,html.legal-html body{min-height:100%;height:auto;overflow:auto}.
 @keyframes bubble-orbit{to{transform:rotate(1turn)}}
 #bubbleView:has(.bubble-rotation[data-isolate=recovering]:is(:hover,:focus-visible)):has([data-turn=recovering]) .orbit-bubble:not([data-turn=recovering]),
 #bubbleView:has(.bubble-rotation[data-isolate=fading]:is(:hover,:focus-visible)):has([data-turn=fading]) .orbit-bubble:not([data-turn=fading]){opacity:.35}
-@container(max-width:850px){
-  .bubble-time{width:100%;flex-direction:row;align-items:center;justify-content:space-between;padding:0 3px}
-  .bubble-rotation{flex-basis:40%;grid-template-columns:auto auto 1fr auto;gap:4px 7px;padding:7px 10px}
-  .bubble-rotation strong{grid-column:1/4;padding:0;text-align:left;font-size:12px}
-  .bubble-total{grid-column:4;justify-self:end}
+@container(max-width:1430px){
+  .bubble-tools:has(#bubbleRotations button:nth-of-type(2)) .bubble-pair{display:none}
+}
+@container(max-width:1200px){
+  .bubble-pair{display:none}
+  .bubble-rotation{gap:5px;grid-template-columns:auto auto auto 1fr}
+}
+@container(max-width:1040px){
+  #bubbleFocus span:first-of-type{display:none}
+  #bubbleFocus .bubble-short{display:inline}
+  #bubbleFocus{gap:4px;padding-right:6px}
 }
 @container(max-width:550px){
   #bubbleKey{order:3}
   #bubbleMotion,#bubbleKey:not(:empty)+#bubbleMotion{margin-left:auto}
-  #bubbleRotations{gap:5px;font-size:11px}
-  .bubble-rotation{padding:7px;grid-template-columns:auto 1fr auto;gap:4px}
+  #bubbleRotations{font-size:11px}
+  .bubble-rotation{padding:4px 6px;gap:4px;order:2}
   .bubble-rotation .bubble-arrow{width:15px;font-size:12px}
-  .bubble-total{grid-column:3}
-  .bubble-pair{grid-column:1/-1}
+}
+
+/* Attention stays independent of price colour and existing market signals. */
+#bubbleKey .bubble-social{--ring:#9bcaff;white-space:normal;text-align:left}
+#bubbleKey .bubble-social::before{border-style:dotted;flex:none}
+.bubble-dots{position:absolute;inset:-4px;pointer-events:none;border-radius:50%;border:2px dotted #9bcaff}
+.bubble-chip[data-social],#bubbleBenchmark.has-attention{border:2px dotted #9bcaff;flex-wrap:wrap}
+#bubbleBenchmark.has-attention{white-space:normal;max-width:100%}
+.social-reading{display:grid;gap:4px;text-align:left;background:#192731;color:var(--ink);border-left:3px dotted #9bcaff;padding:10px 12px;margin:10px 0;line-height:1.55;font-size:13px;border-radius:6px;overflow-wrap:anywhere}
+button.social-reading{width:100%}
+button.social-reading:hover,button.social-reading:focus-visible{background:#243a49}
+.social-reading b,.social-result h3{color:#9bcaff}
+
+/* Compact navigation only while Bubbles is visible. */
+#shell:has(.bubble-mode) .topbar{height:auto;min-height:44px;padding:3px 14px;gap:12px}
+#shell:has(.bubble-mode) .brand{gap:7px}
+#shell:has(.bubble-mode) .brand h1{font-size:21px}
+#shell:has(.bubble-mode) .brand img{width:28px;height:28px}
+#shell:has(.bubble-mode) .toolbar{padding:1px 14px 5px;gap:4px 12px}
+#shell:has(.bubble-mode) .toolbar .segments button{padding:6px 9px}
+#shell:has(.bubble-mode) .periods{padding-left:9px}
+#shell:has(.bubble-mode) .select-label{gap:3px}
+#shell:has(.bubble-mode) .signals-toggle{gap:5px}
+.bubble-mode.map-section{padding:2px 12px 0}
+.bubble-mode .map-heading{margin:0;gap:10px;min-height:28px;flex-wrap:wrap}
+.bubble-mode .map-heading>div{display:flex;align-items:baseline;gap:7px}
+.bubble-mode .map-heading h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.bubble-mode .insight-strip{border:0;margin:0;padding:2px 0 3px;gap:3px 10px}
+.bubble-mode .insight-strip .segments{min-height:30px}
+.bubble-mode .insight-strip .segments button{padding:4px 8px;font-size:12px}
+.bubble-mode .insight-links{gap:0 10px}
+.bubble-mode .insight-links button{min-height:34px}
+.bubble-mode>.insight-links{margin:0;justify-content:space-between}
+.bubble-mode .map-footer{height:auto;min-height:30px}
+.bubble-mode #orbitBrief:not([hidden]){margin-bottom:4px;padding-block:8px}
+.bubble-mode #bubbleFields{min-height:max(350px,76dvh)}
+.bubble-mode .bubble-title{padding-block:6px}
+@media(min-width:1260px){
+  #shell:has(.bubble-mode) .toolbar{padding:0;flex:1}
+  #shell:has(.bubble-mode) :is(.wordmark-note,.project-links){display:none}
+  #shell:has(.bubble-mode) .header-actions{margin-left:0}
+  #shell:has(.bubble-mode) .market-summary{gap:10px}
+  #shell:has(.bubble-mode) .topbar{gap:16px}
+}
+@media(min-width:1260px) and (max-width:1559px){
+  #shell:has(.bubble-mode) .market-summary{display:none}
+  #shell:has(.bubble-mode) .topbar{gap:9px}
+  #shell:has(.bubble-mode) .toolbar{gap:3px 8px}
+  #shell:has(.bubble-mode) .toolbar .segments button{padding-inline:7px}
+}
+@media(max-width:1100px){
+  #shell:has(.bubble-mode) .toolbar{gap:3px 6px}
+  #shell:has(.bubble-mode) .toolbar .segments button{padding:6px}
+  #shell:has(.bubble-mode) .select-label select{max-width:128px}
+}
+@media(max-width:780px){
+  #shell:has(.bubble-mode) .project-links{display:none}
+  #shell:has(.bubble-mode) .topbar{gap:4px;padding:3px 9px}
+  #shell:has(.bubble-mode) .header-actions{gap:0}
+  #shell:has(.bubble-mode) .toolbar{padding:0 9px 5px;gap:3px 5px;justify-content:space-between}
+  #shell:has(.bubble-mode) .toolbar #viewControl{width:auto;border:0;padding:0}
+  #shell:has(.bubble-mode) .toolbar .segments button{font-size:12px;padding:5px 6px;min-height:36px}
+  #shell:has(.bubble-mode) .periods{padding:0;border:0}
+  #shell:has(.bubble-mode) .signals-toggle{order:1}
+  #shell:has(.bubble-mode) .select-label{order:2;flex-grow:1;min-width:0}
+  #shell:has(.bubble-mode) .select-label select{min-width:0;width:100%;max-width:128px}
+  .bubble-mode.map-section{padding:1px 8px 0}
+  .bubble-mode .map-heading{width:100%;gap:2px 6px;align-items:center;padding:0;min-height:22px}
+  .bubble-mode .insight-strip{gap:1px 8px}
+  .bubble-mode .breadth-copy{gap:1px 6px}
+  .bubble-mode #bubbleFields{min-height:max(52dvh,calc(var(--bubble-count) * 9px),360px)}
+  .bubble-mode .bubble-tools{gap:4px}
+  .bubble-mode .insight-links button{min-height:42px}
+}
+@media(max-width:500px){
+  #shell:has(.bubble-mode) .toolbar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  #shell:has(.bubble-mode) .toolbar .segments button{padding-inline:clamp(3px,1.3vw,6px)}
+  #shell:has(.bubble-mode) .periods{justify-self:end}
+  #shell:has(.bubble-mode) .layout-control{width:max-content}
+  #shell:has(.bubble-mode) .select-label select{padding-inline:2px}
+  #shell:has(.bubble-mode) .select-label:last-of-type{justify-content:flex-end}
+  .bubble-rotation strong{font-size:11px}
 }

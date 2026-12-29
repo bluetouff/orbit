@@ -24,7 +24,7 @@ const OrbitBubbles=(()=>{
     for(const {w,h,weights} of fields){
       const area=weights.reduce((sum,v)=>sum+v,0);
       scale=Math.min(scale,Math.sqrt(.69*w*h/(Math.PI*area)),
-        Math.min(w,h,248)/(2*Math.sqrt(Math.max(...weights))));
+        Math.min(w,h,430)/(2*Math.sqrt(Math.max(...weights))));
     }
     const result=[];
     let fit=1;
@@ -123,9 +123,7 @@ const OrbitBubbles=(()=>{
     bar.hidden=!choices.recovering.length&&!choices.fading.length;
     bar.replaceChildren();
     if(bar.hidden)return;
-    const caption=el('div','bubble-time');
-    caption.append(el('b','','BTC rotations'),el('span','','6 days → 24h'));
-    bar.append(caption);
+    bar.setAttribute('aria-label',t('BTC rotations')+' · '+t('6 days → 24h'));
     for(const [key,arrow] of Object.entries(turns)){
       const matches=choices[key];
       if(!matches.length)continue;
@@ -225,7 +223,7 @@ const OrbitBubbles=(()=>{
       f.w=sizes[i].w;f.h=sizes[i].h;
       f.nodes=group.map((p,j)=>{
         const b=f.buttons[j],d=Math.max(1,2*p.r-Math.min(6,p.r*.18));
-        b.dataset.size=d>=66?'large':d>=40?'normal':'small';
+        b.dataset.size=d>=98?'large':d>=53?'normal':'small';
         b.style.width=b.style.height=d+'px';
         const angle=(j+1)*2.39996,cruise=11+(j*7%9);
         const seed=f.seeds[j];
@@ -270,6 +268,14 @@ const OrbitBubbles=(()=>{
     return new Intl.NumberFormat(locale(),{maximumSignificantDigits:1,signDisplay:'always',
       notation:Math.abs(value)<.0001?'scientific':'standard'}).format(value)+'%';
   }
+  // Fit actual glyph widths, including wide symbols, before the animation starts.
+  let ruler,family;
+  function fitText(text,weight,max,space){
+    if(!ruler)ruler=document.createElement('canvas').getContext('2d');
+    family??=getComputedStyle(document.documentElement).getPropertyValue('--font-d');
+    ruler.font=weight+' 100px '+family;
+    return Math.min(max,100*space/ruler.measureText(text).width)+'cqi';
+  }
   function makeButton(item,small=false){
     const {coin,usd,btc,value,side,events,ring,reversal,turn}=item;
     const b=button('',small?'bubble-chip':'orbit-bubble',()=>{hide();openAsset(coin.id);});
@@ -278,6 +284,10 @@ const OrbitBubbles=(()=>{
     b.dataset.current=String(value!==null);
     const label=[coin.name+' ('+coin.symbol.toUpperCase()+')',t(state.settings.tf.toUpperCase()),percent(usd)+' USD',btc===null?t(titles.unknown):percent(btc)+' BTC'];
     if(state.settings.metric!=='perf')label.push(t(state.settings.metric==='market_cap'?'Market cap':'Volume')+' '+big(item.metric));
+    if(item.social){
+      label.push('Bluesky',socialLabel(item.social));
+      b.dataset.social=item.social.kind;
+    }
     if(reversal)label.push(t(signals[reversal]));
     if(turn)label.push(t(C.ROTATIONS[turn.phase]),rotationText(turn));
     label.push(...events.map(e=>t(e.label)));
@@ -287,6 +297,7 @@ const OrbitBubbles=(()=>{
       b.textContent=coin.symbol.toUpperCase()+' '+percent(value);
       return b;
     }
+    if(item.social)b.append(el('span','bubble-dots'));
     b.tabIndex=-1;
     b.dataset.tone=value===null?'missing':value>0?'up':value<0?'down':'flat';
     if(ring)b.dataset.signalRing=isolated==='anomaly'?'anomaly':ring;
@@ -303,8 +314,8 @@ const OrbitBubbles=(()=>{
     const name=el('b','bubble-name',symbol,false);
     const change=el('span','bubble-return',amount,false);
     if(coin.has_logo)b.append(coinImage(coin));
-    b.style.setProperty('--ticker-fit',Math.min(23,128/symbol.length)+'cqi');
-    b.style.setProperty('--return-fit',Math.min(17,128/amount.length)+'cqi');
+    b.style.setProperty('--ticker-fit',fitText(symbol,750,31,86));
+    b.style.setProperty('--return-fit',fitText(amount,600,18,76));
     b.append(name,change);
     b.addEventListener('keydown',navigate);
     b.addEventListener('pointerenter',e=>{if(e.pointerType!=='touch'){hovered=b;tooltip(b);}});
@@ -335,6 +346,7 @@ const OrbitBubbles=(()=>{
     const key=[state.view,tf,metric,base,filter,reference].join('/');
     if(scope!==key)isolated='';
     const bitcoin=byId('bitcoin'),benchmark=bitcoin?currentReturn(bitcoin):null;
+    const hour=tf==='24h'?attentionHour():null,btcSocial=socialSignal(bitcoin,hour);
     const flags=reversals(state.error?null:historical()?.research,tf);
     const entries=coins.map(coin=>{
       const a=eventsFor(coin),usd=currentReturn(coin);
@@ -347,17 +359,18 @@ const OrbitBubbles=(()=>{
       const rotation=a?.rotation;
       const turn=!state.error&&relative.btc!==null&&(tf==='24h'||tf==='7d')&&rotation?.rank&&
         Object.hasOwn(turns,rotation.phase)?rotation:null;
-      return {coin,usd,...relative,value,metric:magnitude,events,ring,reversal,turn};
+      const social=coin.id!=='bitcoin'&&Number.isFinite(usd)?socialSignal(coin,hour):null;
+      return {coin,usd,...relative,value,metric:magnitude,events,ring,reversal,turn,social};
     });
-    const choices={opposite:entries.filter(e=>e.opposite)};
+    const choices={opposite:entries.filter(e=>e.opposite),social:entries.filter(e=>e.social)};
     for(const kind of Object.keys(signals)){
       choices[kind]=entries.filter(x=>x.reversal===kind||x.ring===kind||
         kind==='anomaly'&&x.events.some(e=>e.kind!=='divergence'));
     }
     for(const phase of Object.keys(turns))choices[phase]=entries.filter(x=>x.turn?.phase===phase);
     if(!choices[isolated]?.length)isolated='';
-    const next=JSON.stringify([key,state.error,state.analysis?.current,OrbitI18n.language,isolated,benchmark,bitcoin?.has_logo,
-      entries.map(x=>[x.coin.id,x.coin.symbol,x.coin.name,x.coin.has_logo,x.usd,x.btc,x.metric,x.reversal,x.ring,x.turn?.phase,x.turn?.first,x.turn?.day,x.events.map(e=>e.label)])]);
+    const next=JSON.stringify([key,state.error,state.analysis?.current,OrbitI18n.language,isolated,benchmark,bitcoin?.has_logo,btcSocial,
+      entries.map(x=>[x.coin.id,x.coin.symbol,x.coin.name,x.coin.has_logo,x.usd,x.btc,x.metric,x.social,x.reversal,x.ring,x.turn?.phase,x.turn?.first,x.turn?.day,x.events.map(e=>e.label)])]);
     if(signature===next){motion();return;}
     // Keep an asset near its previous position across successive market snapshots.
     const previous=new Map();
@@ -371,7 +384,12 @@ const OrbitBubbles=(()=>{
     ref.hidden=!bitcoin;
     if(bitcoin){
       ref.replaceChildren(coinImage(bitcoin),el('b','','BTC',false),el('span','',percent(benchmark)+' USD',false));
-      ref.setAttribute('aria-label',t('Bitcoin benchmark')+' · '+percent(benchmark)+' USD');
+      const hint=btcSocial?'Bluesky · '+socialLabel(btcSocial):'';
+      ref.title=hint;
+      ref.classList.toggle('has-attention',!!btcSocial);
+      if(btcSocial)ref.append(el('span','',C.SOCIAL[btcSocial.kind]));
+      ref.setAttribute('aria-label',t('Bitcoin benchmark')+' · '+percent(benchmark)+' USD'+(hint?' · '+hint:''));
+
     }
     const focus=$('bubbleFocus');
     const n=choices.opposite.length;
@@ -379,15 +397,20 @@ const OrbitBubbles=(()=>{
     if(n){
       const label=t(benchmark>0?'Up in USD, behind BTC':'Down in USD, ahead of BTC');
       focus.replaceChildren(el('b','',String(n),false),el('span','',label,false),
+        el('span','bubble-short',benchmark>0?'USD ↑ < BTC':'USD ↓ > BTC',false),
         el('span','bubble-action',isolated==='opposite'?'×':'⌖',false));
       action(focus,'opposite',n+' '+label);
     }
     const legend=$('bubbleKey');legend.replaceChildren();
-    for(const [kind,title] of Object.entries(signals)){
+    for(const [kind,title] of Object.entries({...signals,social:'Bluesky'})){
       if(!choices[kind].length)continue;
       const b=button('','bubble-'+kind,toggle);
       b.dataset.isolate=kind;
       b.textContent=t(title)+' · '+choices[kind].length;
+      if(kind==='social'&&choices.social.length===1){
+        const item=choices.social[0];
+        b.textContent='Bluesky · '+item.coin.symbol.toUpperCase()+' · '+t(C.SOCIAL[item.social.kind]);
+      }
       action(b,kind,b.textContent);
       legend.append(b);
       if(kind===selected)b.focus({preventScroll:true});

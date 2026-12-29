@@ -652,3 +652,49 @@ To stop the experiment independently, including before a full rollback, run
 `sudo systemctl disable --now orbit-bluesky.service`. Use the printed
 collector rollback command for the coordinated snapshot and front release.
 Keep the private checkpoint intact so a restart cannot extend the pilot.
+
+## Hourly Bluesky attention
+
+This continuous reader is independent of the completed private pilot. It
+requires the existing verified pilot module and Debian client. Use a clean
+checkout at the reviewed full revision. Run the normal release only through
+this wrapper on first activation. It waits for a verified event before
+switching the market code, preserves the existing market schedule and
+provider profile, and stops a newly started reader if the release fails.
+
+```bash
+rev=$(git rev-parse HEAD)
+python3 scripts/deploy_social.py --revision "$rev" &&
+sudo python3 scripts/deploy_social.py --revision "$rev" --apply &&
+python3 scripts/verify_collection.py --social --sentiment
+```
+
+Check service health with `systemctl show orbit-social.service -p ActiveState -p StatusText`.
+The private hourly history records failures by region and category. No message
+bodies or account names are logged. A gap or a saturated hour cannot contribute
+to the baseline. Only the current hour uses keyed identifiers. Completed hours
+retain aggregate counts for up to 90 days. The separate runtime handoff expires
+after 150 seconds. The original pilot checkpoint and report stay intact.
+
+The attention baseline uses the last 24 qualifying hours among the previous 30.
+Read the [guide](web/docs/en/index.html#docs-map) for the signal definitions.
+Research requires both quotes to be dated at or after the hour boundary and
+observed within the first ten minutes. Consecutive identical signals for an
+asset count once. Each episode has three deadlines measured from detection.
+Returns use USD and, for other assets, compounded performance relative to BTC.
+The history omits medians below ten measurements or 80% coverage. Hourly
+counts expire independently of the ledger's record of episode starts.
+
+Directional labels remain private. Evaluate a separate, independently
+annotated holdout locally with `python3 -I scripts/evaluate_tone.py` via stdin.
+Use one JSON object per line with only `text` and `label` (bullish, bearish,
+neutral or unknown). Review each class's support, precision, recall and
+abstentions, including ambiguous multilingual messages. The command emits
+only aggregates. Keep inputs and results outside Git. Test examples cannot
+establish accuracy on live posts. No automatic publication gate uses them.
+
+For rollback stop the independent reader with
+`sudo systemctl disable --now orbit-social.service`. Use the full rollback
+command printed during activation to restore the previous market release
+and front. A missing reader disables current attention without stopping
+market collection or evaluation of already opened episodes.

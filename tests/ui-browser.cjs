@@ -24,7 +24,7 @@ async function main(){
     page=await context.newPage();const errors=[],external=[];
     page.on('pageerror',error=>errors.push(error.message));
     page.on('request',request=>{if(new URL(request.url()).origin!==origin)external.push(request.url());});
-    let fail=false,stale=false,cold=false;
+    let fail=false,stale=false,cold=false,attention=false;
     await context.route('**/data.json',route=>{
       if(fail)return route.fulfill({status:503,body:'Unavailable'});
       const stamp=new Date(Date.now()-(stale?3600000:0)).toISOString();
@@ -49,6 +49,13 @@ async function main(){
         macro:{generated:stamp,received:stamp,indices:{us:{value:40,tone:'moderate',observed:stamp,published:stamp,retrieved:stamp,nominal:true}}},
         windows:[example,{...example,scope:'us/moderate'},
           {kind:'recovering',scope:'all',n:0,missed:0,grade:'building',hours:168,nextDue:new Date(Date.parse(stamp)+3600000).toISOString()},{kind:'volume',hours:1,scope:'all',n:1,missed:0,grade:'building',nextDue:null}]};
+      if(attention){
+        Object.assign(coins[7],{id:'ethereum',symbol:'eth',name:'Ethereum'});
+        const end=new Date(Math.floor(Date.parse(stamp)/3600000)*3600000).toISOString();
+        indicators.research.social={version:1,hour:{end,progress:24,covered:true,signals:{
+          ethereum:{kind:'awakening',authors:16,baseline:7},bitcoin:{kind:'concentrated',authors:42,baseline:30}}},
+          windows:[{kind:'awakening',hours:24,n:10,missed:1,pending:2,median:2,btc:1,peers:10}]};
+      }
       const daily=cold?{ok:false,http_status:503,attempted_at:stamp}:{ok:true,fetched_at:stamp};
       const fear_greed=cold?null:{value:22,label:'Extreme Fear',observed_at:stamp,change_7d:-2,change_30d:8};
       const votes=cold?{}:{bitcoin:{...daily,up:60,down:40},ethereum:{...daily,up:0,down:100},
@@ -186,9 +193,12 @@ async function main(){
         const rect=selector=>document.querySelector(selector).getBoundingClientRect();
         return document.documentElement.scrollWidth<=innerWidth&&rect('#bubbleView').bottom<=rect('.map-footer').top+1&&
           rect('#orbitBrief').bottom<=rect('.map-section').bottom+1&&
+          (innerWidth<1260||(rect('.app-header').height<=85&&rect('#bubbleFields').height>=innerHeight*.72))&&
+          (innerWidth>390||rect('.app-header').height<200)&&
           [...document.querySelectorAll('.orbit-bubble')].every(b=>{
             const r=b.getBoundingClientRect(),box=b.parentElement.getBoundingClientRect();
-            return r.width>0&&r.left>=box.left-1&&r.right<=box.right+1&&r.top>=box.top-1&&r.bottom<=box.bottom+1;
+            const name=b.querySelector('.bubble-name').getBoundingClientRect();
+            return name.width>0&&name.width<=r.width+1&&r.width>0&&r.left>=box.left-1&&r.right<=box.right+1&&r.top>=box.top-1&&r.bottom<=box.bottom+1;
           });
       }),'bubble layout '+width);
     }
@@ -451,10 +461,44 @@ async function main(){
     assert.match(await page.locator('#insightContent').innerText(),/Radar data unavailable/);
     await page.keyboard.press('Escape');
     stale=false;await page.evaluate(()=>refresh());assert.equal(await page.evaluate(()=>state.analysis.current),true);
+    attention=true;
     await page.goto(origin+'/web/?view=bubbles');
     await page.locator('.orbit-bubble').first().waitFor();
     assert.equal(await page.evaluate(()=>state.view),'market');
     assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('orbit.settings.v2')).layout),'list');
+    await page.locator('[data-tf="24h"]').click();
+    await page.locator('#filterSelect').selectOption('all');
+    for(const [lang,width] of [['fr',320],['en',1440]]){
+      await page.setViewportSize({width,height:820});
+      await page.locator('[data-lang="'+lang+'"]').click();
+      const social=page.locator('#bubbleKey [data-isolate=social]');
+      await social.waitFor({timeout:4000});
+      assert.match(await social.innerText(),lang==='fr'?/Réveil social/:/Social awakening/);
+      assert.ok(await page.locator('#bubbleBenchmark.has-attention').isVisible());
+      await social.click();
+      assert.equal(await page.locator('.orbit-bubble').count(),1);
+      const eth=page.locator('[data-bubble=ethereum]');
+      assert.match(await eth.getAttribute('aria-label'),/Bluesky/);
+      assert.ok(await eth.locator('.bubble-dots').isVisible());
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      await eth.focus();await page.keyboard.press('Enter');
+      assert.match(await page.locator('#assetDialog .social-reading').innerText(),/16/);
+      await page.keyboard.press('Escape');
+      await social.click();
+      await page.locator('[data-insight=sentiment]').click();
+      assert.equal(await page.locator('#insightDialog .social-reading').count(),2);
+      await page.keyboard.press('Escape');
+      await page.locator('[data-insight=research]').click();
+      await page.locator('#horizon-24').click();
+      assert.match(await page.locator('.social-result').innerText(),/BTC/);
+      await page.keyboard.press('Escape');
+      await page.locator('[data-tf="7d"]').click();
+      assert.equal(await social.count(),0);
+      await page.locator('[data-tf="24h"]').click();
+    }
+    fail=true;await page.evaluate(()=>refresh());
+    assert.equal(await page.locator('[data-social],.bubble-social').count(),0);
+    fail=false;await page.evaluate(()=>refresh());
     await page.locator('[data-layout=map]').click();
     await page.locator('.tile-hit').first().waitFor();
     assert.equal(new URL(page.url()).search,'');

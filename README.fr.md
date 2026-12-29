@@ -56,7 +56,7 @@ Le profil Demo collecte jusqu’à 250 cryptos toutes les 5 minutes et le contex
 
 La vue **Sentiment** affiche l’[indice de peur et d’avidité d’Alternative.me](https://alternative.me/crypto/fear-and-greed-index/) pour Bitcoin et ses écarts en points sur 7 et 30 jours. Chaque écart exige le relevé de la date UTC correspondante. Les [votes CoinGecko](https://docs.coingecko.com/demo/reference/coins-id) concernent BTC, ETH, SOL, LINK et TAO. L’heure affichée est celle du relevé. Le nombre de votants reste inconnu. Ces deux sources restent indépendantes du calcul des signaux de marché.
 
-Le [pilote Bluesky](RUNBOOK.md#private-bluesky-pilot) mesure en privé la couverture de dix actifs pendant 14 jours. Aucun score n’est publié automatiquement.
+L’[attention sur Bluesky](RUNBOOK.md#hourly-bluesky-attention) suit dix actifs. Les pointillés bleus dans Bulles sur 24 h indiquent les signaux qualifiés après 24 heures de référence et une heure d’observation. Research mesure les nouveaux épisodes à +1 h, +24 h et +7 j. La tonalité reste privée. Le pilote initial de 14 jours reste indépendant.
 
 ## Aperçu local
 

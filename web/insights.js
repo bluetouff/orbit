@@ -367,6 +367,50 @@ function researchMetrics(w){
 }
 const researchNames={us:'United States',eu:'Europe',yen:'Yen',energie:'Energy',debt:'Debt'};
 const riskLevels={calm:'Calm',moderate:'Moderate',elevated:'Elevated',stress:'Stress',crisis:'Crisis'};
+function attentionHour(){
+  const h=historical()?.research?.social?.hour;
+  const age=Date.now()-C.time(h?.end);
+  return !state.error&&h&&age>=0&&age<3600000?h:null;
+}
+function socialSignal(coin,h=attentionHour()){
+  return h&&coin&&C.quoteState(state.snapshot,coin).usable&&C.time(coin.last_updated)>=C.time(h.end)?h.signals.get(coin.id):null;
+}
+function socialLabel(s){
+  return [t(C.SOCIAL[s.kind]),t('{n} authors · median {base}',{n:s.authors,base:decimal(s.baseline,s.baseline%1?1:0)}),
+    '×'+decimal(s.authors/s.baseline,1),t('Hour ending {date}',{date:date(s.end)})].join(' · ');
+}
+function renderAttention(box){
+  const h=attentionHour();
+  box.append(el('h3','','Bluesky attention'));
+  if(!h){box.append(insightNote('Hourly data unavailable'));return;}
+  box.append(insightNote(t('Hour ending {date}',{date:date(h.end)})),
+    insightNote(t('{n}/24 reference hours · BTC, ETH, SOL, LINK, TAO, XRP, DOGE, ADA, AAVE, UNI',{n:h.progress})));
+  if(!h.covered)box.append(insightNote('Insufficient coverage in the last hour'));
+  else if(h.progress===24){
+    const matches=coins().filter(c=>socialSignal(c,h));
+    if(!matches.length)box.append(insightNote('No qualifying attention signal this hour.'));
+    for(const c of matches){
+      const b=button('','social-reading',()=>openAsset(c.id));
+      b.append(el('b','',c.name,false),el('span','',socialLabel(socialSignal(c,h)),false));
+      box.append(b);
+    }
+  }
+  box.append(insightNote('Distinct authors compared with the median of 24 covered hours. A rise can include criticism.'));
+}
+function socialResearch(box,social){
+  if(!social||insight.research===720||insight.scope!=='all')return;
+  const rows=social.windows.filter(x=>x.hours===insight.research);
+  box.append(el('h3','','Bluesky attention'),insightNote('New episodes over 90 days. Periods may overlap. Medians need 10 measurements and 80% coverage.'));
+  if(!rows.length)box.append(insightNote('No episodes recorded yet.'));
+  for(const w of rows){
+    const row=el('section','result-row social-result'),head=el('div','insight-heading');
+    head.append(el('h3','',C.SOCIAL[w.kind]),el('b','',t('{n} measured · {missed} missing',{n:w.n,missed:w.missed})));
+    row.append(head,insightNote(t('{n} pending measurements',{n:w.pending})));
+    if(Number.isFinite(w.median))row.append(el('b','',t('Median USD return')+' '+pct(w.median),false));
+    if(Number.isFinite(w.btc))row.append(insightNote(t('Median vs BTC · {n} observations',{n:w.peers})+' '+pct(w.btc)));
+    box.append(row);
+  }
+}
 function renderResearch(box){
   const data=historical()?.research;
   if(!data){box.append(insightNote('Research history unavailable'));return;}
@@ -441,6 +485,7 @@ function renderResearch(box){
     else if(w.nextDue)row.append(insightNote(t('Next measurement from {date}',{date:date(w.nextDue)})));
     box.append(row);
   }
+  socialResearch(box,data.social);
   const archive=el('section','result-row');
   archive.append(el('h3','','Daily fingerprints · SHA-256'),insightNote('The last observation of each UTC day is sealed on the next collection.'));
   const links=el('div','seal-links');
@@ -461,7 +506,7 @@ function renderInsight(){
   else if(insight.view==='rotation')renderRotations(box);
   else if(insight.view==='research')renderResearch(box);
   else if(insight.view==='risk')renderRisk(box);
-  else if(insight.view==='sentiment'){renderBitcoinIndex(box);renderVotes(box);}
+  else if(insight.view==='sentiment'){renderAttention(box);renderBitcoinIndex(box);renderVotes(box);}
   else renderJournal(box);
   dialog.scrollTop=scroll;if(focus)$(focus)?.focus({preventScroll:true});
 }

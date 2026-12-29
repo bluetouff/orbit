@@ -469,9 +469,55 @@ def valid_observatory(research, at, kinds):
     return True
 
 
+def valid_social(data, at):
+    kinds = {'awakening','recovery','overheat','cooling','concentrated','divergence'}
+    ids = {'bitcoin','ethereum','solana','chainlink','bittensor','ripple','dogecoin','cardano','aave','uniswap'}
+    if (set(data) != {'version','hour','windows'} or not count_between(data['version'], 1, 1)
+            or not isinstance(data['windows'], list) or len(data['windows']) > 18):
+        return False
+    hour = data['hour']
+    if hour is not None:
+        if (set(hour) != {'end','covered','progress','signals'} or utc_seconds(hour['end']) != at//3600*3600
+                or type(hour['covered']) is not bool or not count_between(hour['progress'], 0, 24)
+                or not isinstance(hour['signals'], dict) or set(hour['signals']) - ids
+                or (hour['signals'] and (not hour['covered'] or hour['progress'] < 24))):
+            return False
+        for key, item in hour['signals'].items():
+            if (set(item) != {'kind','authors','baseline'} or item['kind'] not in kinds
+                    or not count_between(item['authors'], 5, 20000) or not in_range(item['baseline'], 5, 20000)
+                    or item['baseline']*2 % 1 or (key == 'bitcoin' and item['kind'] == 'recovery')):
+                return False
+            if item['kind'] == 'cooling':
+                if item['authors'] > item['baseline']:
+                    return False
+            elif item['kind'] != 'concentrated' and item['authors'] < 2*item['baseline']:
+                return False
+    seen = set()
+    for item in data['windows']:
+        key = item['kind'], item['hours']
+        fields = {'kind','hours','n','missed','pending'}
+        if (key in seen or key[0] not in kinds or type(key[1]) is not int or key[1] not in (1,24,168)
+                or any(not count_between(item[k], 0, 21610) for k in ('n','missed','pending'))
+                or not 1 <= item['n']+item['missed']+item['pending'] <= 21610):
+            return False
+        seen.add(key)
+        if item['n'] >= max(10, 4*item['missed']):
+            fields.add('median')
+            if not is_num(item['median']) or item['median'] < -100:
+                return False
+            if 'btc' in item:
+                fields.update(('btc','peers'))
+                if (not is_num(item['btc']) or item['btc'] < -100
+                        or not count_between(item['peers'], 10, item['n'])):
+                    return False
+        if set(item) != fields:
+            return False
+    return True
+
+
 def valid_research(data, fetched, kinds):
     try:
-        if (not isinstance(data, dict) or set(data) - {'radar','observatory'} != {
+        if (not isinstance(data, dict) or set(data) - {'radar','observatory','social'} != {
                 'version','since','observed','hash','sequence','ranks','seals','macro','recovery','windows'}
                 or type(data['version']) is not int or data['version'] != 1
                 or type(data['sequence']) is not int or data['sequence'] < 2 or not HASH.fullmatch(data['hash'])):
@@ -513,6 +559,8 @@ def valid_research(data, fetched, kinds):
                     or (pool['first'] and not start < utc_seconds(pool['recovered']) <= at)):
                 return False
         if 'radar' in data and not valid_radar(data['radar'], at, kinds, data):
+            return False
+        if 'social' in data and not valid_social(data['social'], at):
             return False
         if 'observatory' in data and not valid_observatory(data, at, kinds):
             return False

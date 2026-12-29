@@ -68,7 +68,8 @@ def context_summary(data, now):
             f"CoinGecko votes {len(covered)}/5 ({', '.join(covered) or 'unavailable'}).")
 
 
-def verify(timeout=900, interval=30, research=False, radar=False, observatory=False):
+def verify(timeout=900, interval=30, research=False, radar=False, observatory=False, social=False):
+    observatory = observatory or social
     radar = radar or observatory
     research = research or radar
     deadline = time.monotonic() + timeout
@@ -92,6 +93,8 @@ def verify(timeout=900, interval=30, research=False, radar=False, observatory=Fa
                     raise CollectionError('Inconsistent public research sequence')
                 if previous != current and report['sequence'] > last['sequence']:
                     advances['research'] = advances.get('research', 0) + 1
+                    if social and not report.get('social', {}).get('hour'):
+                        raise CollectionError('Missing current Bluesky handoff')
             last = report
         for key, stamp in current.items():
             if key in previous:
@@ -114,6 +117,10 @@ def verify(timeout=900, interval=30, research=False, radar=False, observatory=Fa
                 obs = last['observatory']
                 print(f"Observatory v1: {len(obs['points'])} participation readings, "
                       f"{len(obs['memory'])} current asset contexts, {len(obs['reliability'])} signal groups.")
+            if social:
+                hour = last.get('social', {}).get('hour')
+                print(f"Bluesky: {hour['progress']}/24 reference hours, covered={hour['covered']}, "
+                      f"{len(hour['signals'])} qualified signals.")
             print('PASS: crypto collection renewed twice; crypto-only public feed confirmed.')
             return data
         remaining = deadline - time.monotonic()
@@ -124,13 +131,14 @@ def verify(timeout=900, interval=30, research=False, radar=False, observatory=Fa
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--social', action='store_true', help='Require current Bluesky handoff and Observatory')
     parser.add_argument('--observatory', action='store_true', help='Require Observatory, Radar and Research updates')
     parser.add_argument('--radar', action='store_true', help='Require the research ledger and radar on each collection')
     parser.add_argument('--research', action='store_true', help='Require two advances of the public research ledger')
     parser.add_argument('--sentiment', action='store_true', help='Report daily coverage independently from market health')
     args = parser.parse_args()
     try:
-        snapshot = verify(research=args.research, radar=args.radar, observatory=args.observatory)
+        snapshot = verify(research=args.research, radar=args.radar, observatory=args.observatory, social=args.social)
         if args.sentiment:
             print(context_summary(snapshot, time.time()))
     except Exception as error:

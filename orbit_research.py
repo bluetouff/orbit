@@ -8,6 +8,8 @@ import datetime as dt
 import hashlib
 import json
 import math
+import os
+import stat
 from statistics import median
 import zlib
 
@@ -354,6 +356,136 @@ def summary(db, state, macro):
         yield stats(*key, rows[::-1], deadlines.get(key))
 
 
+SOCIAL_PATH = '/run/orbit-social/hour.json'
+SOCIAL_IDS = {'bitcoin', 'ethereum', 'solana', 'chainlink', 'bittensor', 'ripple',
+              'dogecoin', 'cardano', 'aave', 'uniswap'}
+SOCIAL_HOURS = (1, 24, 168)
+
+
+def read_attention(at):
+    """Treat the isolated collector as untrusted. Never block market collection."""
+    try:
+        fd = os.open(SOCIAL_PATH, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        with os.fdopen(fd, 'rb') as stream:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                return None
+            raw = stream.read(4097)
+        if len(raw) > 4096:
+            return None
+        data = json.loads(raw)
+        if (set(data) != {'version','updated','end','covered','progress','assets'}
+                or any(type(data[k]) is not int for k in ('version','updated','end','progress'))
+                or data['version'] != 1 or type(data['covered']) is not bool
+                or not 0 <= at-data['updated'] <= 150 or data['end'] != at//3600*3600
+                or data['updated'] < data['end'] or not 0 <= data['progress'] <= 24
+                or not isinstance(data['assets'], dict) or set(data['assets']) - SOCIAL_IDS
+                or (data['assets'] and (not data['covered'] or data['progress'] < 24))):
+            return None
+        for row in data['assets'].values():
+            if (set(row) != {'authors','previous','baseline','concentrated'}
+                    or type(row['authors']) is not int or not 5 <= row['authors'] <= 20000
+                    or type(row['baseline']) not in (int, float) or not 5 <= row['baseline'] <= 20000
+                    or row['baseline']*2 % 1 or type(row['concentrated']) is not bool
+                    or (row['previous'] is not None and
+                        (type(row['previous']) is not int or not 0 <= row['previous'] <= 20000))):
+                return None
+        return data
+    except (OSError, ValueError, KeyError, TypeError, RecursionError, OverflowError):
+        return None
+
+
+def attention_kind(row, change, phase):
+    if row['concentrated']:
+        return 'concentrated'
+    n, base, previous = row['authors'], row['baseline'], row['previous']
+    if n >= 2*base:
+        if phase == 'recovering':
+            return 'recovery'
+        if change is not None and abs(change) <= .5:
+            return 'divergence'
+        if change is not None and change >= 3:
+            return 'overheat'
+        return 'awakening'
+    if (previous is not None and previous >= 2*base and n <= base
+            and change is not None and change > 0):
+        return 'cooling'
+    return None
+
+
+def attention_results(db, at, rows):
+    """Measure from detection, never from a backdated hour or an early quote."""
+    db.execute('DELETE FROM attention WHERE start<?', (at-90*DAY,))
+    due = db.execute('''SELECT start,asset,hours,price,btc FROM attention
+                        WHERE closed IS NULL AND start+3600*hours<=?''', (at,)).fetchall()
+    for start, key, hours, price, btc in due:
+        target = start + 3600*hours
+        move = relative = None
+        if at <= target + GRACE:
+            if key not in rows or min(timestamp(rows[k]['last_updated']) for k in (key, BTC)) < target:
+                continue
+            ratio = rows[key]['current_price']/price
+            move = 100*(ratio-1)
+            if key != BTC:
+                relative = 100*(ratio*btc/rows[BTC]['current_price']-1)
+            if not math.isfinite(move) or (relative is not None and not math.isfinite(relative)):
+                move = relative = None
+        db.execute('''UPDATE attention SET closed=?,move=?,relative=?
+                      WHERE start=? AND asset=? AND hours=?''', (at, move, relative, start, key, hours))
+    groups = defaultdict(list)
+    for kind, hours, key, closed, move, rel in db.execute(
+            'SELECT kind,hours,asset,closed,move,relative FROM attention ORDER BY kind,hours'):
+        groups[kind, hours].append((key, closed, move, rel))
+    for (kind, hours), items in groups.items():
+        moves = [m for _, _, m, _ in items if m is not None]
+        relative = [r for _, _, _, r in items if r is not None]
+        missed = sum(end is not None and m is None for _, end, m, _ in items)
+        others = sum(key != BTC and end is not None for key, end, _, _ in items)
+        result = dict(kind=kind, hours=hours, n=len(moves), missed=missed,
+                      pending=len(items)-len(moves)-missed)
+        if len(moves) >= MIN_WINDOWS and len(moves) >= 4*missed:
+            result['median'] = median(moves)
+            if len(relative) >= MIN_WINDOWS and 5*len(relative) >= 4*others:
+                result.update(btc=median(relative), peers=len(relative))
+        yield result
+
+
+def attention(db, state, at, rows, states):
+    data = read_attention(at)
+    if not data and 'attention' not in state:
+        return None, {}
+    db.execute('''CREATE TABLE IF NOT EXISTS attention (
+        start REAL, asset TEXT, kind TEXT, hours INTEGER, price REAL, btc REAL,
+        closed REAL, move REAL, relative REAL, PRIMARY KEY(start,asset,hours))''')
+    last = state.setdefault('attention', {})
+    opened, current = {}, None
+    if not data and at-last.get('end', at) >= 7200:
+        last.clear()
+    if data:
+        end = data['end']
+        current = dict(end=iso(end), covered=data['covered'], progress=data['progress'], signals={})
+        if last.get('end') != end:
+            prior = last.get('signals', {}) if last.get('end') == end-3600 else {}
+            last.update(end=end, prior=prior, signals={}, checked=[])
+        if at-end <= GRACE and timestamp(rows[BTC]['last_updated']) >= end:
+            for key, item in data['assets'].items():
+                if key in last['checked'] or key not in rows or timestamp(rows[key]['last_updated']) < end:
+                    continue
+                last['checked'].append(key)
+                kind = attention_kind(item, rows[key].get(MOVE), states.get(key, {}).get('rotation'))
+                if not kind:
+                    continue
+                last['signals'][key] = dict(kind=kind, authors=item['authors'], baseline=item['baseline'])
+                if last['prior'].get(key, {}).get('kind') == kind:
+                    continue
+                opened[key] = kind
+                db.executemany('INSERT INTO attention VALUES(?,?,?,?,?,?,NULL,NULL,NULL)',
+                               [(at, key, kind, h, rows[key]['current_price'], rows[BTC]['current_price'])
+                                for h in SOCIAL_HOURS])
+        if data['covered'] and data['progress'] == 24:
+            current['signals'] = {k: v for k, v in last['signals'].items() if k in rows and k in data['assets']}
+    return dict(version=1, hour=current, windows=list(attention_results(db, at, rows))), opened
+
+
 def update(db, at, stamp, coins, aligned, states, new, previous):
     row = db.execute("SELECT body FROM meta WHERE name='research'").fetchone()
     state = json.loads(row[0]) if row else dict(since=iso(at))
@@ -377,6 +509,9 @@ def update(db, at, stamp, coins, aligned, states, new, previous):
     frame = dict(type='market', stamp=stamp, context=ctx, observatory=evidence, universe=[c['id'] for c in coins],
                  fields=fields, inputs={k: [c.get(f) for f in fields] for k, c in aligned.items()},
                  signals=states, events=new, ranks=ranked, recovery=recovery, radar=radar, opened=opened, closed=closed)
+    social, episodes = attention(db, state, at, rows, states)
+    if episodes:
+        frame['attention'] = episodes
     head = append(db, at, frame)
     seals = [dict(day=d, seq=s, hash=h, **json.loads(body)) for d, s, h, body in
              db.execute('SELECT * FROM seals ORDER BY day DESC LIMIT 90')]
@@ -387,6 +522,8 @@ def update(db, at, stamp, coins, aligned, states, new, previous):
     previous_radar = state.get('report', {}).get('radar', {})
     report['radar'] = orbit_radar.publish(db, at, radar, previous_radar, seals)
     report['observatory'] = study
+    if social:
+        report['social'] = social
     state.update(stamp=stamp, report=report)
     db.execute("INSERT OR REPLACE INTO meta VALUES('research',?)", (encode(state),))
     return report
