@@ -63,6 +63,32 @@ test('packing shares a scale and leaves each circle inside its lane without inte
   }
 });
 
+test('one small lane never pins the size of eight bubbles on a large display',()=>{
+  const left=[.18],right=[.16,.16,.5,.4,1,.1,.27,.43];
+  for(const [w,h] of [[1380,645],[2020,768],[3380,1148],[3780,1868],[5060,2588]]){
+    const share=B.laneShare(w,h,left,right);
+    assert.ok(share>left[0]/(left[0]+right.reduce((a,b)=>a+b,0)));
+    assert.ok(Math.abs(share+B.laneShare(w,h,right,left)-1)*w<.3);
+    const split=Math.round(w*share);
+    const fields=[{w:split,h,weights:left},{w:w-split,h,weights:right}];
+    const packed=B.pack(fields),scale=packed[1][4].r;
+    let area=0;
+    for(const [i,nodes] of packed.entries()){
+      for(const [k,n] of nodes.entries()){
+        assert.ok(Math.abs(n.r-scale*Math.sqrt(fields[i].weights[k]))<1e-7);
+        assert.ok(n.x>=n.r-1e-7&&n.y>=n.r-1e-7&&n.x+n.r<=fields[i].w+1e-7&&n.y+n.r<=h+1e-7);
+        for(const m of nodes.slice(0,k))assert.ok(Math.hypot(n.x-m.x,n.y-m.y)>=n.r+m.r-1e-7);
+        area+=Math.PI*n.r*n.r;
+      }
+    }
+    assert.ok(area/(w*h)>.5,'sparse coverage at '+w);
+  }
+  const short=B.pack([{w:1900,h:750,weights:[1]}])[0][0];
+  const tall=B.pack([{w:3800,h:1500,weights:[1]}])[0][0];
+  assert.ok(short.r>215);
+  assert.equal(tall.r,short.r*2);
+});
+
 test('bubble motion is a boolean preference and imports do not coerce it',()=>{
   assert.equal(C.settings({bubbleMotion:'false'}).bubbleMotion,true);
   const input={version:1,coins:[],settings:{layout:'bubbles',bubbleMotion:false}};

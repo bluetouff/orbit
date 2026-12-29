@@ -170,6 +170,27 @@ async function main(){
     assert.equal(await page.locator('.orbit-bubble').count(),1);
     assert.equal(await page.locator('.orbit-bubble[data-reversal=failed]').getAttribute('data-bubble'),'test-3');
     await page.locator('[data-isolate=confirmed]').click();
+    // A single filtered asset should resize with the available field, including
+    // its labels. Exercise going to a large screen and returning without a reload.
+    const resizeBubbles=async(width,height)=>{
+      await page.setViewportSize({width,height});
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))));
+    };
+    const dimensions=()=>page.locator('.orbit-bubble').evaluate(b=>{
+      const rect=b.getBoundingClientRect();
+      return [rect.width,...['.bubble-name','.bubble-return','.bubble-caption'].map(s=>{
+        const item=b.querySelector(s),box=item.getBoundingClientRect();
+        return box.width>0&&box.left>=rect.left&&box.right<=rect.right&&box.top>=rect.top&&box.bottom<=rect.bottom
+          ?parseFloat(getComputedStyle(item).fontSize):0;
+      })];
+    });
+    await resizeBubbles(1440,950);
+    const laptop=await dimensions();
+    await resizeBubbles(3840,2160);
+    const wide=await dimensions();
+    assert.ok(wide.every((n,i)=>laptop[i]>0&&n>laptop[i]*1.5));
+    await resizeBubbles(1440,950);
+    assert.deepEqual(await dimensions(),laptop);
     await page.locator('.orbit-bubble').focus();
     assert.match(await page.locator('#bubbleTip').innerText(),/34,0% BTC.*Rebond confirmé/);
     await page.keyboard.press('Enter');await page.locator('#assetDialog[open]').waitFor();
@@ -193,9 +214,8 @@ async function main(){
     await page.locator('[data-lang=en]').click();
     assert.match(await page.locator('#bubbleFocus').textContent(),/Down in USD, ahead of BTC/);
     await page.locator('[data-lang=fr]').click();
-    for(const width of [320,390,820,1280,1440]){
-      await page.setViewportSize({width,height:width===1440?950:720});
-      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))));
+    for(const [width,height] of [[320,720],[390,720],[820,720],[1280,720],[2080,1060],[3440,1440],[3840,2160],[1440,950]]){
+      await resizeBubbles(width,height);
       assert.ok(await page.evaluate(()=>{
         const rect=selector=>document.querySelector(selector).getBoundingClientRect();
         return document.documentElement.scrollWidth<=innerWidth&&rect('#bubbleView').bottom<=rect('.map-footer').top+1&&

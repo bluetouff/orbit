@@ -271,11 +271,11 @@ html.legal-html,html.legal-html body{min-height:100%;height:auto;overflow:auto}.
 #bubbleKey .bubble-confirmed,#bubbleKey .bubble-failed{--ring:var(--ring-badge)}
 #bubbleKey .bubble-confirmed::before{content:"✓";background:var(--ring)}
 #bubbleKey .bubble-failed::before{content:"×";background:var(--ring)}
-.orbit-bubble .bubble-badge{position:absolute;top:15%;left:15%;translate:-50% -50%;width:clamp(12px,22cqi,21px);font-size:clamp(10px,16cqi,16px);background:var(--ring-badge);border:none;box-shadow:0 0 0 1.5px var(--bg);z-index:1}
+.orbit-bubble .bubble-badge{position:absolute;top:15%;left:15%;translate:-50% -50%;width:clamp(12px,22cqi,max(21px,9cqi));font-size:clamp(10px,16cqi,max(16px,7cqi));background:var(--ring-badge);border:none;box-shadow:0 0 0 1.5px var(--bg);z-index:1}
 .bubble-anomaly,[data-signal-ring=anomaly]{--ring:var(--gold)}
 .bubble-pattern,[data-signal-ring=pattern]{--ring:var(--cyan)}
 #bubbleFields{display:flex;min-height:clamp(280px,calc(var(--bubble-count) * 4.1px),410px);flex:1 0 auto;gap:8px}
-.bubble-lane{display:flex;flex-direction:column;min-width:150px;flex-basis:0;padding:0 6px 6px;border-radius:14px;--lane:156 172 186;background:linear-gradient(180deg,rgb(var(--lane)/.07),transparent 70%),#0d1012;border:1px solid rgb(var(--lane)/.14)}
+.bubble-lane{display:flex;flex-direction:column;min-width:150px;flex:var(--lane-share,1) 1 0;padding:0 6px 6px;border-radius:14px;--lane:156 172 186;background:linear-gradient(180deg,rgb(var(--lane)/.07),transparent 70%),#0d1012;border:1px solid rgb(var(--lane)/.14)}
 .bubble-lane[data-side=behind]{--lane:255 153 148}
 .bubble-lane[data-side=ahead]{--lane:126 235 185}
 .bubble-title{flex:none;padding:9px 5px 7px;gap:8px;color:rgb(var(--lane));font-size:13px;line-height:1.25;font-weight:600;margin:0}
@@ -290,9 +290,9 @@ html.legal-html,html.legal-html body{min-height:100%;height:auto;overflow:auto}.
 .orbit-bubble[data-tone=up]{--rgb:98 238 174;--shade:#10352c}
 .orbit-bubble[data-tone=down]{--rgb:255 118 132;--shade:#421f2a}
 .orbit-bubble[data-tone=missing]{--rgb:126 138 149;--shade:#191f23}
-.orbit-bubble .coin-logo{width:min(23cqi,64px);height:min(23cqi,64px);margin-bottom:2cqi;background:transparent}
-.orbit-bubble .bubble-name{font-weight:750;font-size:min(72px,var(--ticker-fit));letter-spacing:-.025em;color:#fff;white-space:nowrap}
-.orbit-bubble .bubble-return{font-weight:600;margin-top:2cqi;font-size:min(42px,var(--return-fit));color:color-mix(in srgb,rgb(var(--rgb)),white 47%)}
+.orbit-bubble .coin-logo{width:min(23cqi,max(64px,18cqi));height:auto;aspect-ratio:1;margin-bottom:2cqi;background:transparent}
+.orbit-bubble .bubble-name{font-weight:750;font-size:min(max(72px,24cqi),var(--ticker-fit));letter-spacing:-.025em;color:#fff;white-space:nowrap}
+.orbit-bubble .bubble-return{font-weight:600;margin-top:2cqi;font-size:min(max(42px,14cqi),var(--return-fit));color:color-mix(in srgb,rgb(var(--rgb)),white 47%)}
 .orbit-bubble[data-size=normal] .coin-logo,
 .orbit-bubble[data-size=small] :is(.bubble-return,.coin-logo){display:none}
 .orbit-bubble[data-signal-ring]::before{content:"";position:absolute;inset:-1.5px;border:2px solid var(--ring);border-radius:50%;box-shadow:0 0 10px color-mix(in srgb,var(--ring),transparent 66%)}
@@ -317,7 +317,7 @@ html.legal-html,html.legal-html body{min-height:100%;height:auto;overflow:auto}.
 }
 @container(max-width:550px){
   #bubbleFields{flex-direction:column;min-height:clamp(340px,calc(var(--bubble-count) * 7.3px),730px)}
-  .bubble-lane{min-height:135px}
+  .bubble-lane{min-height:135px;flex-grow:var(--lane-weight)}
   #bubbleFocus{order:2;justify-content:flex-start;max-width:100%}
   #bubbleKey{margin:0;gap:4px;font-size:11px}
   .bubble-action{margin-left:auto}
@@ -339,10 +339,10 @@ html.legal-html,html.legal-html body{min-height:100%;height:auto;overflow:auto}.
 .bubble-total{font-weight:650;background:rgb(var(--turn-bg)/.52);border-radius:20px;padding:1px 6px}
 .bubble-pair{white-space:nowrap}
 .bubble-arrow{display:grid;place-items:center;line-height:1;border-radius:50%;background:var(--turn);color:#0a171f;font-size:15px;font-weight:800;width:20px;aspect-ratio:1}
-.orbit-bubble>.bubble-arrow{position:absolute;bottom:15%;right:15%;translate:50% 50%;width:clamp(12px,22cqi,20px);font-size:clamp(10px,16cqi,16px);box-shadow:0 0 0 1.5px var(--bg);z-index:1}
+.orbit-bubble>.bubble-arrow{position:absolute;bottom:15%;right:15%;translate:50% 50%;width:clamp(12px,22cqi,max(20px,9cqi));font-size:clamp(10px,16cqi,max(16px,7cqi));box-shadow:0 0 0 1.5px var(--bg);z-index:1}
 .orbit-bubble[data-turn]:not([data-signal-ring],:focus-visible,:hover){outline:1.5px solid var(--turn);outline-offset:1px}
 .bubble-orbit{animation:bubble-orbit 6s linear infinite paused;position:absolute;inset:-2px;border-radius:50%;color:var(--ring-badge,var(--ring,var(--turn)));box-shadow:0 0 12px color-mix(in srgb,currentColor,transparent 55%);border:1px solid currentColor;pointer-events:none}
-.bubble-orbit::after{content:"";position:absolute;left:50%;top:0;width:clamp(4px,7cqi,7px);aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:currentColor;box-shadow:0 0 6px currentColor}
+.bubble-orbit::after{content:"";position:absolute;left:50%;top:0;width:clamp(4px,7cqi,max(7px,3cqi));aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:currentColor;box-shadow:0 0 6px currentColor}
 #bubbleView[data-moving=true] .orbit-bubble:not(:hover,:focus){will-change:translate}
 #bubbleView[data-moving=true] .orbit-bubble:not(:hover,:focus) .bubble-orbit{animation-play-state:running}
 [data-turn=fading] .bubble-orbit{animation-direction:reverse}
@@ -371,7 +371,7 @@ html.legal-html,html.legal-html body{min-height:100%;height:auto;overflow:auto}.
 /* Attention stays independent of price colour and existing market signals. */
 #bubbleKey .bubble-social{--ring:#9bcaff;white-space:normal;text-align:left}
 #bubbleKey .bubble-social::before{border-style:dotted;flex:none}
-.bubble-dots{position:absolute;inset:-4px;pointer-events:none;border-radius:50%;border:2px dotted #9bcaff}
+.bubble-dots{position:absolute;inset:-4px;pointer-events:none;border-radius:50%;border:max(2px,.55cqi) dotted #9bcaff}
 .bubble-chip[data-social],#bubbleBenchmark.has-attention{border:2px dotted #9bcaff;flex-wrap:wrap}
 #bubbleBenchmark.has-attention{white-space:normal;max-width:100%}
 .social-reading{display:grid;gap:4px;text-align:left;background:#192731;color:var(--ink);border-left:3px dotted #9bcaff;padding:10px 12px;margin:10px 0;line-height:1.55;font-size:13px;border-radius:6px;overflow-wrap:anywhere}
@@ -517,22 +517,22 @@ button.social-reading:hover,button.social-reading:focus-visible{background:#243a
 .orbit-bubble[data-cue=volume]{--glow:#f7c758}
 .orbit-bubble[data-reversal=failed]{--glow:#ffa471}
 .orbit-bubble[data-reversal=weakening]{--ring-badge:#d1adff}
-.bubble-halo{position:absolute;inset:-1px;border-radius:50%;pointer-events:none;border:1.5px solid var(--glow);box-shadow:0 0 10px color-mix(in srgb,var(--glow) 42%,transparent)}
-[data-match=aligned] .bubble-halo,[data-reversal=confirmed] .bubble-halo{border:4px double var(--glow);inset:-3px;box-shadow:0 0 14px color-mix(in srgb,var(--glow) 52%,transparent)}
-[data-match=split] .bubble-halo{border:2px solid #ffa471;border-left-color:#a6e2fc;border-bottom-color:#a6e2fc}
-[data-reversal=failed] .bubble-halo{border:2px dashed #ffa471}
+.bubble-halo{position:absolute;inset:-1px;border-radius:50%;pointer-events:none;border:max(1.5px,.45cqi) solid var(--glow);box-shadow:0 0 max(10px,2.4cqi) color-mix(in srgb,var(--glow) 42%,transparent)}
+[data-match=aligned] .bubble-halo,[data-reversal=confirmed] .bubble-halo{border:max(4px,1cqi) double var(--glow);inset:-3px;box-shadow:0 0 max(14px,3cqi) color-mix(in srgb,var(--glow) 52%,transparent)}
+[data-match=split] .bubble-halo{border:max(2px,.65cqi) solid #ffa471;border-left-color:#a6e2fc;border-bottom-color:#a6e2fc}
+[data-reversal=failed] .bubble-halo{border:max(2px,.65cqi) dashed #ffa471}
 .orbit-bubble[data-cue]:not(:hover,:focus-visible){outline:none}
 .orbit-bubble[data-cue][data-signal-ring]::before{display:none}
 .bubble-orbit{color:#91caff;pointer-events:none}
 .bubble-orbit::before{content:"";position:absolute;bottom:-2px;left:50%;width:5px;aspect-ratio:1;border-radius:50%;background:currentColor;box-shadow:0 0 6px currentColor}
-.bubble-glyph{display:grid;place-items:center;position:absolute;left:15%;top:15%;translate:-50% -50%;width:clamp(10px,20cqi,18px);aspect-ratio:1;background:var(--glow);color:#152228;font-weight:850;font-size:clamp(9px,16cqi,13px);border-radius:50%}
+.bubble-glyph{display:grid;place-items:center;position:absolute;left:15%;top:15%;translate:-50% -50%;width:clamp(10px,20cqi,max(18px,9cqi));aspect-ratio:1;background:var(--glow);color:#152228;font-weight:850;font-size:clamp(9px,16cqi,max(13px,6cqi));border-radius:50%}
 .orbit-bubble .bubble-caption{display:none}
-.orbit-bubble.has-caption .bubble-caption{display:block;color:var(--glow);font-size:min(18px,var(--caption-fit));font-weight:700;line-height:1.3;white-space:nowrap;margin-top:2cqi}
+.orbit-bubble.has-caption .bubble-caption{display:block;color:var(--glow);font-size:min(max(18px,7cqi),var(--caption-fit));font-weight:700;line-height:1.3;white-space:nowrap;margin-top:2cqi}
 .orbit-bubble.has-caption>.bubble-arrow{right:6%;bottom:27%}
-.orbit-bubble.has-caption .bubble-name{font-size:min(64px,25cqi,var(--ticker-fit))}
-.orbit-bubble.has-caption .bubble-return{font-size:min(38px,14cqi,var(--return-fit));margin-top:0}
-.orbit-bubble.has-caption .coin-logo{width:min(17cqi,55px);height:min(17cqi,55px);margin-bottom:1cqi}
-.orbit-bubble[data-fresh=true] .bubble-halo::after{content:"";position:absolute;top:0;left:50%;translate:-50% -50%;width:clamp(5px,8cqi,9px);aspect-ratio:1;background:var(--gold);clip-path:polygon(50% 0,65% 35%,100% 50%,65% 65%,50% 100%,35% 65%,0 50%,35% 35%)}
+.orbit-bubble.has-caption .bubble-name{font-size:min(max(64px,22cqi),25cqi,var(--ticker-fit))}
+.orbit-bubble.has-caption .bubble-return{font-size:min(max(38px,13cqi),14cqi,var(--return-fit));margin-top:0}
+.orbit-bubble.has-caption .coin-logo{width:17cqi;margin-bottom:1cqi}
+.orbit-bubble[data-fresh=true] .bubble-halo::after{content:"";position:absolute;top:0;left:50%;translate:-50% -50%;width:clamp(5px,8cqi,max(9px,4cqi));aspect-ratio:1;background:var(--gold);clip-path:polygon(50% 0,65% 35%,100% 50%,65% 65%,50% 100%,35% 65%,0 50%,35% 35%)}
 @keyframes bubble-pulse{50%{opacity:.55;scale:1.04}}
 @keyframes bubble-dim{50%{opacity:.42;scale:.96}}
 [data-cue=recovering] .bubble-halo,[data-cue=volume] .bubble-halo,[data-social] .bubble-halo{animation:bubble-pulse 2.8s ease-in-out infinite paused}

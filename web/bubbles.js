@@ -16,56 +16,93 @@ const OrbitBubbles=(()=>{
     });
   }
 
-  // Compute a common radius scale and initial positions once per layout change.
-  // The initial low-discrepancy sequence is deterministic and independent of price rank.
+  // The radius scale is limited by both the available area and the widest
+  // circle. A group of one needs its full diameter even if its weight is low.
+  function capacity(height,weights){
+    const area=.69*height/(Math.PI*weights.reduce((sum,v)=>sum+v,0));
+    const diameter=2*Math.sqrt(Math.max(...weights));
+    return width=>Math.min(Math.sqrt(width*area),width/diameter);
+  }
+
+  function laneShare(width,height,left,right){
+    const a=capacity(height,left),b=capacity(height,right);
+    // Balance the two increasing limits to subpixel precision. The height
+    // limit is independent of the divider and is applied when packing.
+    let low=0,high=width;
+    while(high-low>.25){
+      const mid=(low+high)/2;
+      if(a(mid)<b(width-mid))low=mid;
+      else high=mid;
+    }
+    return (low+high)/(2*width);
+  }
+
   function pack(fields){
     if(!fields.length||fields.some(f=>!(f.w>0&&f.h>0)||!f.weights.length))return [];
     let scale=Infinity;
     for(const {w,h,weights} of fields){
-      const area=weights.reduce((sum,v)=>sum+v,0);
-      scale=Math.min(scale,Math.sqrt(.69*w*h/(Math.PI*area)),
-        Math.min(w,h,430)/(2*Math.sqrt(Math.max(...weights))));
+      scale=Math.min(scale,capacity(h,weights)(w),h/(2*Math.sqrt(Math.max(...weights))));
     }
     const result=[];
     let fit=1;
-    for(const {w,h,weights,seeds} of fields){
-      const nodes=weights.map((v,i)=>({
-        x:w*(seeds?.[i]?.x??((.5+i*.754877666)%1)),y:h*(seeds?.[i]?.y??((.5+i*.569840291)%1)),r:Math.sqrt(v)*scale
-      }));
-      for(let pass=0;pass<72;pass++){
-        let error=0;
-        for(let i=0;i<nodes.length;i++){
-          const a=nodes[i];
-          for(let j=0;j<i;j++){
-            const b=nodes[j],gap=a.r+b.r;
-            let dx=a.x-b.x,dy=a.y-b.y;
-            if(dx*dx+dy*dy>=gap*gap)continue;
-            if(!dx&&!dy)dx=.0001;
-            const distance=Math.sqrt(dx*dx+dy*dy),shift=(gap-distance)/distance;
-            const share=b.r/gap;
-            a.x+=dx*shift*share;a.y+=dy*shift*share;
-            b.x-=dx*shift*(1-share);b.y-=dy*shift*(1-share);
-            error=Math.max(error,gap-distance);
-          }
+    for(const field of fields){
+      let layout=arrange(field,scale);
+      // A few large circles can jam against a wall. Try alternative starting
+      // positions only on a fresh layout, never during a live refresh.
+      if(field.weights.length<=24&&!field.seeds?.some(Boolean)){
+        for(const order of ['reverse','offset']){
+          if(layout.fit>=.94)break;
+          const other=arrange(field,scale,order);
+          if(other.fit>layout.fit)layout=other;
         }
-        for(const a of nodes){
-          const x=Math.max(a.r,Math.min(w-a.r,a.x)),y=Math.max(a.r,Math.min(h-a.r,a.y));
-          error=Math.max(error,Math.abs(a.x-x),Math.abs(a.y-y));a.x=x;a.y=y;
-        }
-        if(error<.05)break;
       }
-      // A crowded group may still have touching pairs. Shrink both groups equally.
+      fit=Math.min(fit,layout.fit);
+      result.push(layout.nodes);
+    }
+    // Preserve the same area ratios across both sides of BTC.
+    for(const nodes of result)for(const p of nodes)p.r*=fit;
+    return result;
+  }
+
+  function arrange({w,h,weights,seeds},scale,order){
+    const nodes=weights.map((v,i)=>{
+      let index=i;
+      if(order==='reverse')index=weights.length-1-i;
+      if(order==='offset')index+=Math.floor(weights.length/2);
+      return {x:w*(seeds?.[i]?.x??((.5+index*.754877666)%1)),
+        y:h*(seeds?.[i]?.y??((.5+index*.569840291)%1)),r:Math.sqrt(v)*scale};
+    });
+    for(let pass=0;pass<72;pass++){
+      let error=0;
       for(let i=0;i<nodes.length;i++){
         const a=nodes[i];
         for(let j=0;j<i;j++){
-          const b=nodes[j];
-          fit=Math.min(fit,Math.hypot(a.x-b.x,a.y-b.y)/(a.r+b.r));
+          const b=nodes[j],gap=a.r+b.r;
+          let dx=a.x-b.x,dy=a.y-b.y;
+          if(dx*dx+dy*dy>=gap*gap)continue;
+          if(!dx&&!dy)dx=.0001;
+          const distance=Math.sqrt(dx*dx+dy*dy),shift=(gap-distance)/distance;
+          const share=b.r/gap;
+          a.x+=dx*shift*share;a.y+=dy*shift*share;
+          b.x-=dx*shift*(1-share);b.y-=dy*shift*(1-share);
+          error=Math.max(error,gap-distance);
         }
       }
-      result.push(nodes);
+      for(const a of nodes){
+        const x=Math.max(a.r,Math.min(w-a.r,a.x)),y=Math.max(a.r,Math.min(h-a.r,a.y));
+        error=Math.max(error,Math.abs(a.x-x),Math.abs(a.y-y));a.x=x;a.y=y;
+      }
+      if(error<.05)break;
     }
-    for(const nodes of result)for(const p of nodes)p.r*=fit;
-    return result;
+    let fit=1;
+    for(let i=0;i<nodes.length;i++){
+      const a=nodes[i];
+      for(let j=0;j<i;j++){
+        const b=nodes[j];
+        fit=Math.min(fit,Math.hypot(a.x-b.x,a.y-b.y)/(a.r+b.r));
+      }
+    }
+    return {nodes,fit};
   }
 
   // Radii and lanes encode the data. Velocity is only visual, in CSS pixels per second.
@@ -383,6 +420,15 @@ const OrbitBubbles=(()=>{
   }
   function position(){
     if(!fields.length)return;
+    if(fields.length===2&&getComputedStyle($('bubbleFields')).flexDirection==='row'){
+      const [a,b]=fields;
+      const width=a.box.clientWidth+b.box.clientWidth;
+      const height=Math.min(a.box.clientHeight,b.box.clientHeight);
+      if(!width||!height)return;
+      const share=laneShare(width,height,a.weights,b.weights);
+      a.box.parentElement.style.setProperty('--lane-share',share);
+      b.box.parentElement.style.setProperty('--lane-share',1-share);
+    }
     const sizes=fields.map(f=>({w:f.box.clientWidth,h:f.box.clientHeight,weights:f.weights,seeds:f.seeds}));
     if(sizes.every(({w,h},i)=>w===fields[i].w&&h===fields[i].h))return;
     const positions=pack(sizes);
@@ -536,7 +582,7 @@ const OrbitBubbles=(()=>{
     heading.append(el('span','',String(items.length),false));
     const box=el('div','bubble-space'),buttons=items.map(x=>makeButton(x));
     const weights=items.map(x=>x.weight);
-    section.style.flexGrow=weights.reduce((s,n)=>s+n,0);
+    section.style.setProperty('--lane-weight',weights.reduce((s,n)=>s+n,0));
     box.append(...buttons);section.append(heading,box);$('bubbleFields').append(section);
     const seeds=items.map(x=>previous.get(x.coin.id));
     fields.push({box,buttons,weights,seeds});
@@ -671,6 +717,6 @@ const OrbitBubbles=(()=>{
     if(active)([...other.querySelectorAll('button')].find(b=>b.dataset.bubble===active)||target).focus({preventScroll:true});
     resize();
   }
-  return {render,toggle,install,detail,weights,compare,reversals,pack,advance,classify,mark,archive,timeline};
+  return {render,toggle,install,detail,weights,laneShare,compare,reversals,pack,advance,classify,mark,archive,timeline};
 })();
 if(typeof module==='object'&&module.exports)module.exports=OrbitBubbles;
