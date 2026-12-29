@@ -16,7 +16,7 @@ const OrbitBubbles=(()=>{
     });
   }
 
-  // Settle circles only when geometry or weights change, never in an animation loop.
+  // Compute a common radius scale and initial positions once per layout change.
   // The initial low-discrepancy sequence is deterministic and independent of price rank.
   function pack(fields){
     if(!fields.length||fields.some(f=>!(f.w>0&&f.h>0)||!f.weights.length))return [];
@@ -28,9 +28,9 @@ const OrbitBubbles=(()=>{
     }
     const result=[];
     let fit=1;
-    for(const {w,h,weights} of fields){
+    for(const {w,h,weights,seeds} of fields){
       const nodes=weights.map((v,i)=>({
-        x:w*((.5+i*.754877666)%1),y:h*((.5+i*.569840291)%1),r:Math.sqrt(v)*scale
+        x:w*(seeds?.[i]?.x??((.5+i*.754877666)%1)),y:h*(seeds?.[i]?.y??((.5+i*.569840291)%1)),r:Math.sqrt(v)*scale
       }));
       for(let pass=0;pass<72;pass++){
         let error=0;
@@ -68,8 +68,82 @@ const OrbitBubbles=(()=>{
     return result;
   }
 
+  // Radii and lanes encode the data. Velocity is only visual, in CSS pixels per second.
+  function advance(nodes,w,h,seconds){
+    const dt=Math.min(.05,seconds);
+    for(const n of nodes){
+      if(n.fixed)continue;
+      const speed=Math.hypot(n.vx,n.vy);
+      const k=speed?Math.min(24/speed,1+(n.cruise/speed-1)*dt*.6):1;
+      n.vx*=k;n.vy*=k;
+      n.x+=n.vx*dt;n.y+=n.vy*dt;
+    }
+    // Exchange normal velocity on contact. Hovered or focused targets stay put.
+    for(let pass=0;pass<5;pass++){
+      let error=0;
+      for(let i=0;i<nodes.length;i++){
+        const a=nodes[i];
+        for(let j=0;j<i;j++){
+          const b=nodes[j],gap=a.r+b.r,dx=b.x-a.x,dy=b.y-a.y;
+          const d2=dx*dx+dy*dy;
+          if(d2>=gap*gap||a.fixed&&b.fixed)continue;
+          const d=Math.sqrt(d2),nx=d?dx/d:1,ny=d?dy/d:0;
+          const overlap=gap-d;
+          const u=a.fixed?0:b.fixed?1:b.r/gap,v=1-u;
+          a.x-=nx*overlap*u;a.y-=ny*overlap*u;
+          b.x+=nx*overlap*v;b.y+=ny*overlap*v;
+          const approach=(a.fixed?0:a.vx*nx+a.vy*ny)-(b.fixed?0:b.vx*nx+b.vy*ny);
+          if(approach>0){
+            const impulse=1.94*approach;
+            a.vx-=nx*impulse*u;a.vy-=ny*impulse*u;
+            b.vx+=nx*impulse*v;b.vy+=ny*impulse*v;
+          }
+          error=Math.max(error,overlap);
+        }
+      }
+      for(const n of nodes){
+        if(n.fixed)continue;
+        if(n.x<n.r){n.x=n.r;n.vx=Math.abs(n.vx);}
+        if(n.y<n.r){n.y=n.r;n.vy=Math.abs(n.vy);}
+        if(n.x>w-n.r){n.x=w-n.r;n.vx=-Math.abs(n.vx);}
+        if(n.y>h-n.r){n.y=h-n.r;n.vy=-Math.abs(n.vy);}
+      }
+      if(pass&&error<.04)break;
+    }
+  }
+
   const titles={ahead:'Ahead of BTC',behind:'Behind BTC',level:'Level with BTC',unknown:'No BTC comparison'};
   const signals={confirmed:'Confirmed rebound',failed:'False start',pattern:'Price × activity',anomaly:'Anomaly'};
+  const turns={recovering:'↗',fading:'↘'};
+  function rotationText(r){
+    return t('Against BTC · first six days {first} → last 24h {day}',{first:percent(r.first),day:percent(r.day)});
+  }
+  function rotationBar(choices,selected){
+    const bar=$('bubbleRotations');
+    bar.hidden=!choices.recovering.length&&!choices.fading.length;
+    bar.replaceChildren();
+    if(bar.hidden)return;
+    const caption=el('div','bubble-time');
+    caption.append(el('b','','BTC rotations'),el('span','','6 days → 24h'));
+    bar.append(caption);
+    for(const [key,arrow] of Object.entries(turns)){
+      const matches=choices[key];
+      if(!matches.length)continue;
+      const best=matches.reduce((a,b)=>Math.abs(a.turn.day)>=Math.abs(b.turn.day)?a:b);
+      best.featured=true;
+      const buttonLabel=t(C.ROTATIONS[key]),symbol=best.coin.symbol.toUpperCase();
+      const control=button('','bubble-rotation',toggle);
+      control.dataset.isolate=key;
+      control.append(el('span','bubble-arrow',arrow,false),el('b','',buttonLabel,false),el('span','bubble-total',String(matches.length),false),
+        el('strong','',symbol,false),el('span','bubble-pair',percent(best.turn.first)+' → '+percent(best.turn.day),false));
+      const detail=t('Largest 24h move in this group against BTC')+' · '+symbol+' · '+rotationText(best.turn);
+      action(control,key,buttonLabel+' · '+matches.length+' · '+detail);
+      control.title=detail+' · '+control.title;
+      if(isolated===key)control.firstChild.textContent='×';
+      bar.append(control);
+      if(selected===key)control.focus({preventScroll:true});
+    }
+  }
   function reversals(research,tf){
     const flags=new Map();
     if(tf!=='24h')return flags;
@@ -79,7 +153,7 @@ const OrbitBubbles=(()=>{
     }
     return flags;
   }
-  let isolated='',scope='',signature='',fields=[],frame=0;
+  let isolated='',scope='',lastFilter='',signature='',fields=[],frame=0;
   function toggle(event){
     const key=event.currentTarget.dataset.isolate||'opposite';
     isolated=isolated===key?'':key;
@@ -91,20 +165,77 @@ const OrbitBubbles=(()=>{
     b.title=t(on?'Show the full selection':'Show only these assets');
     b.setAttribute('aria-label',label+' · '+b.title);
   }
+  let motionFrame=0,lastTick=0,visible=false,hovered=null,reduce,explicitPlay=false;
+  function paint(n){
+    n.button.style.translate=(n.x-n.half).toFixed(2)+'px '+(n.y-n.half).toFixed(2)+'px';
+  }
+  function tick(now){
+    motionFrame=requestAnimationFrame(tick);
+    if(!lastTick)lastTick=now;
+    if(now-lastTick<1000/30-1)return;
+    const active=document.activeElement;
+    for(const f of fields){
+      for(const n of f.nodes)n.fixed=!n.current||n.button===hovered||n.button===active;
+      advance(f.nodes,f.w,f.h,(now-lastTick)/1000);
+      for(const n of f.nodes)if(!n.fixed)paint(n);
+    }
+    lastTick=now;
+  }
+  function motion(){
+    const enabled=state.settings.bubbleMotion&&(!reduce.matches||explicitPlay);
+    const ready=state.analysis?.current&&!state.error&&fields.every(f=>f.nodes)&&
+      fields.some(f=>f.nodes.some(n=>n.current));
+    const running=Boolean(enabled&&ready&&visible&&!document.hidden&&!document.querySelector('dialog[open]'));
+    const control=$('bubbleMotion');
+    control.hidden=!ready;
+    control.dataset.enabled=String(enabled);
+    const label=t(enabled?'Pause':'Animate');
+    if(control.textContent!==label)control.textContent=label;
+    control.title=t(enabled?'Pause bubble motion':'Animate bubbles');
+    control.setAttribute('aria-label',control.title);
+    $('bubbleView').dataset.moving=String(running);
+    if(!running){
+      cancelAnimationFrame(motionFrame);motionFrame=lastTick=0;
+    }else if(!motionFrame)motionFrame=requestAnimationFrame(tick);
+  }
+  function install(){
+    reduce=matchMedia('(prefers-reduced-motion: reduce)');
+    reduce.addEventListener('change',()=>{explicitPlay=false;motion();});
+    $('bubbleMotion').addEventListener('click',()=>{
+      const play=$('bubbleMotion').dataset.enabled!=='true';
+      state.settings.bubbleMotion=play;explicitPlay=play;save();motion();
+    });
+    document.addEventListener('visibilitychange',motion);
+    const dialogs=new MutationObserver(motion);
+    for(const dialog of document.querySelectorAll('dialog'))dialogs.observe(dialog,{attributes:true,attributeFilter:['open']});
+    new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;motion();}).observe($('bubbleFields'));
+    new ResizeObserver(resize).observe($('bubbleFields'));
+  }
   function resize(){
     cancelAnimationFrame(frame);
     frame=requestAnimationFrame(position);
   }
   function position(){
     if(!fields.length)return;
-    const positions=pack(fields.map(f=>({w:f.box.clientWidth,h:f.box.clientHeight,weights:f.weights})));
-    positions.forEach((group,i)=>group.forEach((p,j)=>{
-      const b=fields[i].buttons[j],d=Math.max(1,2*p.r-Math.min(6,p.r*.18));
-      const size=d>=66?'large':d>=40?'normal':'small';
-      b.dataset.size=size;
-      b.style.width=b.style.height=d+'px';
-      b.style.left=p.x-d/2+'px';b.style.top=p.y-d/2+'px';
-    }));
+    const sizes=fields.map(f=>({w:f.box.clientWidth,h:f.box.clientHeight,weights:f.weights,seeds:f.seeds}));
+    if(sizes.every(({w,h},i)=>w===fields[i].w&&h===fields[i].h))return;
+    const positions=pack(sizes);
+    positions.forEach((group,i)=>{
+      const f=fields[i];
+      f.w=sizes[i].w;f.h=sizes[i].h;
+      f.nodes=group.map((p,j)=>{
+        const b=f.buttons[j],d=Math.max(1,2*p.r-Math.min(6,p.r*.18));
+        b.dataset.size=d>=66?'large':d>=40?'normal':'small';
+        b.style.width=b.style.height=d+'px';
+        const angle=(j+1)*2.39996,cruise=11+(j*7%9);
+        const seed=f.seeds[j];
+        const node={button:b,current:b.dataset.current==='true',x:p.x,y:p.y,half:d/2,r:Math.min(p.r,d/2+1.5),cruise,
+          vx:seed?.vx??Math.cos(angle)*cruise,vy:seed?.vy??Math.sin(angle)*cruise};
+        paint(node);
+        return node;
+      });
+    });
+    motion();
     const active=document.activeElement;
     if(active?.classList.contains('orbit-bubble'))tooltip(active);
   }
@@ -140,7 +271,7 @@ const OrbitBubbles=(()=>{
       notation:Math.abs(value)<.0001?'scientific':'standard'}).format(value)+'%';
   }
   function makeButton(item,small=false){
-    const {coin,usd,btc,value,side,events,ring,reversal}=item;
+    const {coin,usd,btc,value,side,events,ring,reversal,turn}=item;
     const b=button('',small?'bubble-chip':'orbit-bubble',()=>{hide();openAsset(coin.id);});
     b.dataset.bubble=coin.id;
     b.dataset.side=side;
@@ -148,6 +279,7 @@ const OrbitBubbles=(()=>{
     const label=[coin.name+' ('+coin.symbol.toUpperCase()+')',t(state.settings.tf.toUpperCase()),percent(usd)+' USD',btc===null?t(titles.unknown):percent(btc)+' BTC'];
     if(state.settings.metric!=='perf')label.push(t(state.settings.metric==='market_cap'?'Market cap':'Volume')+' '+big(item.metric));
     if(reversal)label.push(t(signals[reversal]));
+    if(turn)label.push(t(C.ROTATIONS[turn.phase]),rotationText(turn));
     label.push(...events.map(e=>t(e.label)));
     b.setAttribute('aria-label',label.join(' · '));
     if(small){
@@ -162,6 +294,11 @@ const OrbitBubbles=(()=>{
       b.dataset.reversal=reversal;
       b.append(el('span','bubble-badge',reversal==='confirmed'?'✓':'×',false));
     }
+    if(turn){
+      b.dataset.turn=turn.phase;
+      b.append(el('span','bubble-arrow',turns[turn.phase],false));
+    }
+    if(item.featured||reversal||ring)b.append(el('span','bubble-orbit'));
     const symbol=coin.symbol.toUpperCase(),amount=value===null?'−':percent(value);
     const name=el('b','bubble-name',symbol,false);
     const change=el('span','bubble-return',amount,false);
@@ -170,12 +307,12 @@ const OrbitBubbles=(()=>{
     b.style.setProperty('--return-fit',Math.min(17,128/amount.length)+'cqi');
     b.append(name,change);
     b.addEventListener('keydown',navigate);
-    b.addEventListener('pointerenter',e=>{if(e.pointerType!=='touch')tooltip(b);});
-    b.addEventListener('pointerleave',hide);
+    b.addEventListener('pointerenter',e=>{if(e.pointerType!=='touch'){hovered=b;tooltip(b);}});
+    b.addEventListener('pointerleave',()=>{if(hovered===b)hovered=null;hide();});
     b.addEventListener('focus',()=>tooltip(b));b.addEventListener('blur',hide);
     return b;
   }
-  function group(title,items){
+  function group(title,items,previous){
     const section=el('section','bubble-lane'),heading=el('h3','bubble-title',title);
     section.dataset.side=items[0].side;
     heading.append(el('span','',String(items.length),false));
@@ -183,19 +320,20 @@ const OrbitBubbles=(()=>{
     const weights=items.map(x=>x.weight);
     section.style.flexGrow=weights.reduce((s,n)=>s+n,0);
     box.append(...buttons);section.append(heading,box);$('bubbleFields').append(section);
-    fields.push({box,buttons,weights});
+    const seeds=items.map(x=>previous.get(x.coin.id));
+    fields.push({box,buttons,weights,seeds});
   }
   function render(coins){
     const root=$('bubbleView');
     root.hidden=!coins.length;
     if(!coins.length){
       if(fields.length){fields=[];$('bubbleFields').replaceChildren();$('bubbleOthers').replaceChildren();hide();}
+      if(signature){hovered=null;motion();}
       signature=scope='';isolated='';return;
     }
     const {tf,metric,base,filter,reference}=state.settings;
     const key=[state.view,tf,metric,base,filter,reference].join('/');
     if(scope!==key)isolated='';
-    scope=key;
     const bitcoin=byId('bitcoin'),benchmark=bitcoin?currentReturn(bitcoin):null;
     const flags=reversals(state.error?null:historical()?.research,tf);
     const entries=coins.map(coin=>{
@@ -206,18 +344,28 @@ const OrbitBubbles=(()=>{
       const events=coin.id!=='bitcoin'&&Number.isFinite(usd)&&a?a.events:[];
       const ring=events.length?(a.divergence!=null?'pattern':'anomaly'):null;
       const reversal=relative.btc!==null&&(reference==='all'||!C.referenceGroup(coin.id))?flags.get(coin.id):null;
-      return {coin,usd,...relative,value,metric:magnitude,events,ring,reversal};
+      const rotation=a?.rotation;
+      const turn=!state.error&&relative.btc!==null&&(tf==='24h'||tf==='7d')&&rotation?.rank&&
+        Object.hasOwn(turns,rotation.phase)?rotation:null;
+      return {coin,usd,...relative,value,metric:magnitude,events,ring,reversal,turn};
     });
     const choices={opposite:entries.filter(e=>e.opposite)};
     for(const kind of Object.keys(signals)){
       choices[kind]=entries.filter(x=>x.reversal===kind||x.ring===kind||
         kind==='anomaly'&&x.events.some(e=>e.kind!=='divergence'));
     }
+    for(const phase of Object.keys(turns))choices[phase]=entries.filter(x=>x.turn?.phase===phase);
     if(!choices[isolated]?.length)isolated='';
-    const next=JSON.stringify([key,OrbitI18n.language,isolated,benchmark,bitcoin?.has_logo,
-      entries.map(x=>[x.coin.id,x.coin.symbol,x.coin.name,x.coin.has_logo,x.usd,x.btc,x.metric,x.reversal,x.ring,x.events.map(e=>e.label)])]);
-    if(signature===next)return;
-    signature=next;
+    const next=JSON.stringify([key,state.error,state.analysis?.current,OrbitI18n.language,isolated,benchmark,bitcoin?.has_logo,
+      entries.map(x=>[x.coin.id,x.coin.symbol,x.coin.name,x.coin.has_logo,x.usd,x.btc,x.metric,x.reversal,x.ring,x.turn?.phase,x.turn?.first,x.turn?.day,x.events.map(e=>e.label)])]);
+    if(signature===next){motion();return;}
+    // Keep an asset near its previous position across successive market snapshots.
+    const previous=new Map();
+    if(scope===key&&lastFilter===isolated)for(const f of fields)for(const n of f.nodes||[]){
+      previous.set(n.button.dataset.bubble,{x:n.x/f.w,y:n.y/f.h,vx:n.vx,vy:n.vy});
+    }
+    cancelAnimationFrame(motionFrame);motionFrame=lastTick=0;hovered=null;
+    scope=key;lastFilter=isolated;signature=next;
     const active=document.activeElement?.dataset.bubble,selected=document.activeElement?.dataset.isolate;
     const ref=$('bubbleBenchmark');
     ref.hidden=!bitcoin;
@@ -244,6 +392,7 @@ const OrbitBubbles=(()=>{
       legend.append(b);
       if(kind===selected)b.focus({preventScroll:true});
     }
+    rotationBar(choices,selected);
     const filtered=choices[isolated]||entries,other=$('bubbleOthers'),areas=$('bubbleFields');
     const ranked=filtered.filter(x=>x.side==='ahead'||x.side==='behind');
     const others=filtered.filter(x=>x.coin.id!=='bitcoin');
@@ -254,7 +403,7 @@ const OrbitBubbles=(()=>{
     fields=[];areas.replaceChildren();other.replaceChildren();hide();
     for(const side of ranked.length?['behind','ahead']:['level','unknown']){
       const items=shown.filter(x=>x.side===side);
-      if(items.length)group(titles[side],items);
+      if(items.length)group(titles[side],items,previous);
     }
     if(ranked.length)for(const side of ['level','unknown']){
       const items=others.filter(x=>x.side===side);
@@ -267,6 +416,6 @@ const OrbitBubbles=(()=>{
     if(active)([...other.querySelectorAll('button')].find(b=>b.dataset.bubble===active)||target).focus({preventScroll:true});
     resize();
   }
-  return {render,toggle,resize,weights,compare,reversals,pack};
+  return {render,toggle,install,weights,compare,reversals,pack,advance};
 })();
 if(typeof module==='object'&&module.exports)module.exports=OrbitBubbles;

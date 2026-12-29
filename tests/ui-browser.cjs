@@ -111,6 +111,36 @@ async function main(){
     await page.emulateMedia({reducedMotion:'reduce'});
     await page.locator('[data-layout="bubbles"]').click();
     await page.locator('.orbit-bubble').first().waitFor();
+    const motion=page.locator('#bubbleMotion');
+    const moving=enabled=>page.waitForFunction(flag=>document.getElementById('bubbleView').dataset.moving===String(flag),enabled,{timeout:3500});
+    await moving(false);
+    assert.equal(await motion.textContent(),'Animer');
+    const recovering=page.locator('[data-isolate=recovering]');
+    assert.match(await recovering.textContent(),/Reprise.*T2/);
+    assert.match(await page.locator('[data-bubble="test-2"]').getAttribute('aria-label'),/six premiers jours.*dernières 24 h/);
+    await recovering.click();
+    assert.equal(await page.locator('.orbit-bubble[data-turn=recovering]').count(),1);
+    assert.equal(await page.locator('.orbit-bubble').count(),1);
+    await recovering.click();
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await moving(true);
+    const placement=()=>page.locator('.orbit-bubble').evaluateAll(nodes=>nodes.map(b=>b.style.translate));
+    const before=await placement();
+    await page.waitForFunction(old=>[...document.querySelectorAll('.orbit-bubble')].some((b,i)=>b.style.translate!==old[i]),before,{timeout:2000});
+    const pick=page.locator('[data-bubble="test-2"]');
+    await pick.focus();
+    const pinned=await pick.evaluate(b=>b.style.translate);
+    await page.waitForTimeout(140);
+    assert.equal(await pick.evaluate(b=>b.style.translate),pinned);
+    await page.keyboard.press('Enter');await page.locator('#assetDialog[open]').waitFor();await moving(false);
+    await page.keyboard.press('Escape');await moving(true);
+    await motion.click();await moving(false);
+    const paused=await placement();
+    await page.waitForTimeout(140);
+    assert.deepEqual(await placement(),paused);
+    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('orbit.settings.v2')).bubbleMotion),false);
+    await motion.click();await moving(true);
+    await page.emulateMedia({reducedMotion:'reduce'});await moving(false);
     assert.equal(await page.locator('#stage').isHidden(),true);
     assert.equal(await page.locator('[data-bubble]').count(),99);
     assert.equal(await page.locator('[data-bubble="bitcoin"]').count(),0);
@@ -139,6 +169,8 @@ async function main(){
     assert.equal(await page.locator('[data-reversal],[data-signal-ring=pattern]').count(),0);
     await page.locator('[data-base=USD]').click();await page.locator('[data-tf="1h"]').click();
     assert.equal(await page.locator('[data-bubble="test-5"] .bubble-return').textContent(),'+0,003%');
+    assert.ok(await page.locator('#bubbleRotations').isHidden());
+    assert.equal(await page.locator('[data-turn]').count(),0);
     await page.locator('[data-tf="24h"]').click();
     await page.locator('#sizeSelect').selectOption('market_cap');
     await page.locator('#sizeSelect').selectOption('total_volume');
@@ -169,7 +201,9 @@ async function main(){
     assert.equal(await page.locator('.orbit-bubble').count(),1);
     await page.locator('#filterSelect').selectOption('all');
     await page.emulateMedia({reducedMotion:'no-preference'});
-    await page.locator('[data-layout="list"]').click();assert.equal(await page.locator('#assetRows tr').count(),100);
+    await moving(true);
+    await page.locator('[data-layout="list"]').click();await moving(false);
+    assert.equal(await page.locator('#assetRows tr').count(),100);
     await page.locator('#assetSearch').fill('Bitcoin');assert.equal(await page.locator('#assetRows tr').count(),1);
     await page.locator('[data-list-asset="bitcoin"]').click();await page.keyboard.press('Escape');
     await page.waitForFunction(()=>document.activeElement.dataset.listAsset==='bitcoin',null,{timeout:2000});
@@ -407,6 +441,9 @@ async function main(){
     await page.locator('.orbit-bubble[data-tone=missing]').first().waitFor();
     assert.equal(await page.locator('.orbit-bubble:not([data-side=unknown]),[data-reversal],[data-signal-ring]').count(),0);
     assert.ok(await page.locator('#bubbleFocus').isHidden());
+    await moving(false);
+    assert.ok(await page.locator('#bubbleRotations').isHidden());
+    assert.ok(await motion.isHidden());
     await page.locator('[data-layout=list]').click();
     await page.locator('[data-insight="journal"]').click();
     assert.match(await page.locator('#insightContent').innerText(),/tracking unavailable/);await page.keyboard.press('Escape');
@@ -422,7 +459,7 @@ async function main(){
     await page.locator('.tile-hit').first().waitFor();
     assert.equal(new URL(page.url()).search,'');
     assert.deepEqual(await context.cookies(),[]);assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
-    console.log('PASS: browser FR/EN, 320/390/768/1440, bubbles/BTC/Radar, list/search/sort, reference, filter, keyboard, import/export, persistence, outage and recovery, no third-party calls.');
+    console.log('PASS: browser FR/EN, 320/390/768/1440, bubbles/motion/rotations/BTC/Radar, list/search/sort, reference, filter, keyboard, import/export, persistence, outage and recovery, no third-party calls.');
   }catch(error){if(page)await page.screenshot({path:path.join(screenshots,'failure.png'),fullPage:true});throw error;}
   finally{if(browser)await browser.close();server.kill();await fs.rm(tmp,{recursive:true,force:true});}
 }

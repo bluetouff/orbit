@@ -484,7 +484,7 @@ document.querySelectorAll('[data-tf]').forEach(b=>b.addEventListener('click',()=
 document.querySelectorAll('[data-layout]').forEach(b=>b.addEventListener('click',()=>changeSetting('layout',b.dataset.layout)));
 $('bubbleFocus').addEventListener('click',OrbitBubbles.toggle);
 $('bubbleBenchmark').addEventListener('click',()=>openAsset('bitcoin'));
-new ResizeObserver(OrbitBubbles.resize).observe($('bubbleFields'));
+OrbitBubbles.install();
 $('sortSelect').addEventListener('change',e=>changeSetting('sort',e.target.value));
 $('referenceSelect').addEventListener('change',e=>changeSetting('reference',e.target.value));
 $('assetSearch').addEventListener('input',renderAssetList);

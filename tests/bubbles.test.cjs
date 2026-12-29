@@ -62,3 +62,44 @@ test('packing shares a scale and leaves each circle inside its lane without inte
     }
   }
 });
+
+test('bubble motion is a boolean preference and imports do not coerce it',()=>{
+  assert.equal(C.settings({bubbleMotion:'false'}).bubbleMotion,true);
+  const input={version:1,coins:[],settings:{layout:'bubbles',bubbleMotion:false}};
+  assert.equal(C.importWatchlist(JSON.stringify(input)).settings.bubbleMotion,false);
+});
+
+test('motion respects contact, pinned bubbles, walls and long frame gaps',()=>{
+  const moving=(x,vx)=>({r:10,x,y:50,vx,vy:0,cruise:10});
+  const a=moving(29.9,10),b=moving(50.1,-10);
+  B.advance([a,b],100,100,.04);
+  assert.ok(a.vx<0&&b.vx>0&&b.x-a.x>=20);
+  const wall=moving(89.9,10);
+  B.advance([wall],100,100,10);
+  assert.equal(wall.x,90);assert.ok(wall.vx<0);
+  const pin={...moving(45,10),fixed:true},next=moving(65,-10);
+  B.advance([pin,next],100,100,.04);
+  assert.equal(pin.x,45);assert.ok(next.x>=65&&next.vx>0);
+  const resumed=moving(22,10);
+  B.advance([resumed],100,100,300);
+  assert.equal(resumed.x,22.5);
+});
+
+test('a dense moving field stays inside the lane with clear targets',()=>{
+  const w=276,h=360,weights=B.weights(Array.from({length:80},(_,i)=>i%11),'perf');
+  const [packed]=B.pack([{w,h,weights}]);
+  const nodes=packed.map(({x,y,r},i)=>({x,y,r,vx:15*Math.cos(i),vy:15*Math.sin(i),cruise:15,fixed:i===0}));
+  for(let frame=0;frame<180;frame++){
+    B.advance(nodes,w,h,1/30);
+    for(const [i,n] of nodes.entries()){
+      assert.ok(n.x>=n.r&&n.x+n.r<=w+1e-8&&n.y>=n.r&&n.y+n.r<=h+1e-8);
+      for(let j=0;j<i;j++){
+        const m=nodes[j];
+        assert.ok(Math.hypot(n.x-m.x,n.y-m.y)>n.r+m.r-1);
+      }
+    }
+  }
+  assert.equal(nodes[0].x,packed[0].x);
+  assert.equal(nodes[0].y,packed[0].y);
+  assert.ok(nodes.some((n,i)=>Math.hypot(n.x-packed[i].x,n.y-packed[i].y)>10));
+});

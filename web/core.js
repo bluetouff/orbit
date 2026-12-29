@@ -8,7 +8,7 @@
     '7d':'price_change_percentage_7d_in_currency', '30d':'price_change_percentage_30d_in_currency' };
   const ID = /^[a-z0-9][a-z0-9._-]{0,79}$/i;
   const MAX_FAV = 50, MIN_PEERS = 20;
-  const DEFAULTS = Object.freeze({tf:'24h',metric:'perf',filter:'all',signalsOpen:true,layout:'map',sort:'rank',reference:'all',base:'USD'});
+  const DEFAULTS = Object.freeze({tf:'24h',metric:'perf',filter:'all',signalsOpen:true,bubbleMotion:true,layout:'map',sort:'rank',reference:'all',base:'USD'});
   const ROTATIONS = Object.freeze({leading:'Persistent strength',recovering:'Recovery',fading:'Losing ground',lagging:'Persistent weakness',neutral:'Near parity'});
   const PATTERNS = Object.freeze({heavyRise:'High-activity rally',thinRise:'Low-activity rally',busyFlat:'High activity, flat price',heavyFall:'High-activity decline'});
   const HISTORY = Object.freeze({volume:'Turnover anomaly',expansion:'Volatility breakout',intense:'Top 5% turnover'});
@@ -381,6 +381,7 @@
     if(value.base==='BTC')s.base='BTC';
     if(['perf','market_cap','total_volume'].includes(value.metric)) s.metric=value.metric;
     if(typeof value.filter==='string'&&(['all','divergence','anomaly','gainers','losers'].includes(value.filter)||Object.hasOwn(ROTATIONS,value.filter)||Object.hasOwn(PATTERNS,value.filter)))s.filter=value.filter;
+    if(typeof value.bubbleMotion==='boolean')s.bubbleMotion=value.bubbleMotion;
     if(typeof value.signalsOpen==='boolean') s.signalsOpen=value.signalsOpen;
     if(['map','bubbles','list'].includes(value.layout)) s.layout=value.layout;
     if(['rank','name','performance','market_cap','total_volume','signals'].includes(value.sort)) s.sort=value.sort;
