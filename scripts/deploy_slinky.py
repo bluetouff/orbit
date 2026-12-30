@@ -22,7 +22,8 @@ UNIT = 'orbit-slinky.service'
 INSTALL = Path('/opt/orbit-slinky')
 PREVIOUS = {None: '2032f56feaec62b6b11423ca6d4be00f466e5d38',
             '2': '3f37d9a05f11368644d53f1388b4781d15338a07',
-            '3': '4d13b25388a003caabbf7937b9d260e8bbbab4d0'}
+            '3': '4d13b25388a003caabbf7937b9d260e8bbbab4d0',
+            '4': '7082fec2f244e7fd1b7cea0300ae9b98de90d8a7'}
 MODULES = ('orbit_slinky.py', 'orbit_slinky_stats.py', 'orbit_spreads.py', 'orbit_venues.py', 'orbit_fragmentation.py')
 # SHA-256 of the executables extracted after verifying ARCHIVES below.
 EXECUTABLES = {
@@ -30,7 +31,7 @@ EXECUTABLES = {
     'aarch64': '8ceea0c56652ac839780e01879d7fef582fedf1a42dfa84b55277f155b0e6e34',
 }
 STATUS = re.compile(r'Private study slots=(\d+) comparisons=(\d+) seen CEX/CEX=[0-5]/5 '
-                    r'CEX/DEX=[0-2]/2 ends=(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)(?: v([234]) verified=(\d+))?')
+                    r'CEX/DEX=[0-2]/2 ends=(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)(?: v([2345]) verified=(\d+))?')
 LIMIT = 32_000_000
 # https://github.com/dydxprotocol/slinky/releases/tag/v1.3.6
 ARCHIVES = {
@@ -171,19 +172,19 @@ def upgrade(files):
     old = {}
     for path, data in files.items():
         if ((path.name == 'orbit_venues.py' and not before[4]) or
-                (path.name == 'orbit_fragmentation.py' and before[4] != '4')):
+                (path.name == 'orbit_fragmentation.py' and before[4] not in ('4', '5'))):
             if path.exists() or path.is_symlink():
                 raise ValueError('Unexpected additional module')
             old[path] = None
             continue
         body = installed(path, 500_000)
         relative = 'deploy/'+UNIT if path.name == UNIT else path.name
-        expected = data if before[4] == '4' else (front.git('show', PREVIOUS[before[4]]+':'+relative)+'\n').encode()
+        expected = data if before[4] == '5' else (front.git('show', PREVIOUS[before[4]]+':'+relative)+'\n').encode()
         if body != expected or (path.name == UNIT and body != data):
             raise ValueError('Unrecognized pilot installation')
         if body != data:
             old[path] = body
-    if before[4] == '4':
+    if before[4] == '5':
         print(before[0])
         return
     deadline = dt.datetime.strptime(before[3], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=dt.timezone.utc).timestamp()
@@ -206,7 +207,7 @@ def upgrade(files):
             front.atomic_write(path, files[path])
         systemctl('start', UNIT)
         after = running()
-        if (after[4] != '4' or after[3] != ready[3] or int(after[5]) < int(ready[5] or 0) or int(after[1]) < int(ready[1])
+        if (after[4] != '5' or after[3] != ready[3] or int(after[5]) < int(ready[5] or 0) or int(after[1]) < int(ready[1])
                 or int(after[2]) < int(ready[2])):
             raise ValueError('Study continuity check failed')
     except BaseException:

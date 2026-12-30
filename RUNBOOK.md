@@ -756,7 +756,7 @@ before extraction. The only administrator step installs and starts this study.
 )
 ~~~
 
-For a running v1, v2 or v3 pilot, use the following command at the exact
+For a running v1, v2, v3 or v4 pilot, use the following command at the exact
 new checkout instead of a fresh install.
 
 ~~~sh
@@ -769,7 +769,7 @@ restarts only the private service and checks the deadline, raw counters and exis
 On activation failure it restores the prior modules and starts the old service.
 A repeat at the same revision verifies the installation without restarting.
 No new archive, paid endpoint, additional daemon or public deployment is needed.
-The v4 status preserves the cumulative verified count. A previous v2 verdict
+The v5 status preserves the cumulative verified count. A previous v2 verdict
 is never presented as a current control. Allow one cycle before checking
 current market states. To see the latest private summary and rejection reasons
 without sending data to a server, run the following in the same checkout.
@@ -791,8 +791,8 @@ web roots and source control. Read the report with
 `sudo cat /var/lib/orbit-slinky/report.json`. To inspect a private copy locally,
 run `python3 scripts/preview.py --slinky` on your workstation, open
 [the bubble preview](http://127.0.0.1:8767/web/?view=bubbles) and use
-**Private spreads**. File selection stays in browser memory. The preview
-requires a v4 report. Keep the existing raw study, the review database and
+**≠ Fragmentation**. File selection stays in browser memory. The preview
+requires a v5 report. Keep the existing raw study, the review database and
 all reports private. Never publish them in the static site or public export.
 
 The original study retains every accepted raw gap. Historical v1 flags are
@@ -866,6 +866,41 @@ under monitoring or restrictions can confirm convergence even when transfers
 remain blocked. They never enter ordinary spread ranks, streaks or outcomes.
 Previously rejected trades are not reclassified. DEX observations remain raw.
 
+### Reading the v5 timeline and reaction study
+
+The private preview and asset dialog show the last 16 observed events per
+asset. Select a ticker, filter by trading, prices or transfers and choose an
+event on the timeline. The terminal shows the latest six. Both summaries
+cover the full pilot. A large live bubble shows the higher venue and its
+premium, smaller bubbles retain ≠. The toolbar identifies the widest current
+restricted gap. A dated historical premium remains available after expiry
+without a live marker.
+
+- Count the first observation of each trading halt, confirmed resumption,
+  transfer disruption or restoration, fragmentation onset and convergence.
+  Merge simultaneous events of the same kind for an asset. Repeated gaps
+  during one episode are not new events. Announcement-only intervals are
+  informational and excluded from reaction statistics.
+- Use existing CoinGecko observations from the raw study, with asset and
+  BTC timestamps aligned within 60 seconds. Start at the first comparable
+  quote at or after detection, received within ten minutes. For +1h, +6h
+  and +24h, both source timestamps must advance by the requested duration.
+  Accept the first such pair received within ten minutes of the earlier
+  target. No interpolation or backfill. Report USD returns and the change
+  in the asset/BTC ratio, omitting BTC relative to itself. Pending, missing
+  and beyond-study results never count as zero returns.
+- A move is unusual if its absolute USD return strictly exceeds the nearest
+  rank 90th percentile for the same asset and horizon. Use at least 24
+  comparable earlier windows with both quotes received before detection,
+  counting each source start timestamp once. Short histories can still
+  show returns but cannot classify a move. The aggregate median uses all
+  measured returns. Only ranked returns enter the unusual fraction. Windows
+  can overlap. These are descriptive observations, not causal estimates.
+- The separate legacy incident log retains the quote from the detection
+  cycle. It can differ from the first post-detection quote on the timeline.
+  The v5 upgrade recalculates from recorded evidence without rewriting
+  either database or changing collection cadence, endpoints or deadline.
+
 - Five USD series compare Coinbase with Bitstamp via short Slinky sessions.
   The times represent provider updates. The private check runs only after
   the raw commit, for at most 20 seconds. It uses two official active-incident
@@ -884,7 +919,7 @@ Previously rejected trades are not reclassified. DEX observations remain raw.
   with fresh trades is valid. Sparse or truncated trade history can reduce coverage.
 - The private report lists up to 20 recent incident conditions per asset, including
   the announcement when available, first and last detection, and clearance
-  observed on a successful check. The +1h and +24h USD and BTC-relative returns
+  observed on a successful check. The +1h, +6h and +24h USD and BTC-relative returns
   use Orbit quotes at first detection and the first aligned quotes in the ten
   minutes after each horizon. Missing data stays missing. The returns do not
   establish that the incident caused the move.
@@ -906,7 +941,7 @@ Previously rejected trades are not reclassified. DEX observations remain raw.
   to BTC of at least 0.5%. BTC itself has no relative qualification.
   Turnover uses log10(1 + 1,000 × 24h volume / market cap). Quotes come
   from the existing Orbit snapshot. Missing context never qualifies.
-- At +1h and +24h, compare all episode starts and their qualified subset.
+- At +1h, +6h and +24h, compare all episode starts and their qualified subset.
   Take the first gap and aligned USD quotes independently within the next
   ten minutes. Show median change in bp, median USD and BTC-relative returns
   in percent and their individual sample sizes. Pending, missing and out-of-window

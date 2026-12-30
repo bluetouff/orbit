@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only, bounded summary of a private Orbit v4 report supplied on stdin."""
+"""Read-only, bounded summary of a private Orbit v5 report supplied on stdin."""
 import datetime as dt
 import json
 import sys
@@ -18,6 +18,8 @@ LABELS = {
     'cancel_only': 'annulations seules', 'auction_mode': 'enchères', 'no_price': 'prix absent des transactions',
     'outside_window': 'prix hors fenêtre de 60 s', 'later_only': 'prix observé après réception',
     'invalid': 'réponse invalide', 'unavailable': 'flux indisponible', 'empty': 'aucune transaction',
+    'halt': 'Cotation suspendue', 'resume': 'Reprise confirmée', 'split': 'Début de fragmentation',
+    'lock': 'Transferts perturbés', 'restore': 'Transferts rétablis', 'converged': 'Prix rapprochés',
     'pending': 'en attente', 'censored': 'hors fenêtre', 'interrupted': 'nouvelle suspension',
 }
 
@@ -59,14 +61,45 @@ def fragmentation(f):
                       else LABELS[row['status']])
             lines.append(f"  {title} · {LABELS[venue]} · {basis} · {utc(row['start'])} → {result}")
         if not shown and (m or any(f['clocks'].values())):
-            lines.append(f"  {title} · sans mesure")
+            lines.append(f"  {title} · durée non mesurée")
+    if f['timeline']:
+        lines.append('  Chronologie UTC · 6 derniers événements au maximum')
+        for event in f['timeline'][:6]:
+            head = f"  {utc(event['at'])} · {LABELS[event['kind']]} · {LABELS[event['venue']]}"
+            if 'high' in event:
+                head += f" · {LABELS[event['high']]} +{percent(event['bps'])}"
+            lines.append(head)
+            outcomes = []
+            for h in ('1', '6', '24'):
+                x = event[h]
+                if x['status'] == 'measured':
+                    result = f"{x['usd']:+.3f}% USD"
+                    if x['vs_btc'] is not None:
+                        result += f" {x['vs_btc']:+.3f}% vs BTC"
+                    if x['p90'] is None:
+                        result += f" (réf. {x['n']:d}/24)"
+                    else:
+                        tag = 'inhabituel' if abs(x['usd']) > x['p90'] else 'dans la plage'
+                        result += f" ({tag}, P90 {x['p90']:.3f}%, n={x['n']:d})"
+                else:
+                    result = LABELS[x['status']]
+                outcomes.append('+'+h+' h '+result)
+            lines.append('    '+' | '.join(outcomes))
+        lines.append('  Mouvements inhabituels / comparables · variation absolue USD > P90 antérieur')
+        for kind, group in f['impact'].items():
+            counts = []
+            for h in ('1', '6', '24'):
+                x = group[h]
+                rate = f"{x['unusual']:d}/{x['ranked']:d}" if x['ranked'] else 'sans référence'
+                counts.append(f"+{h} h {rate}")
+            lines.append(f"  {LABELS[kind]} · "+' · '.join(counts))
     return lines
 
 
 def summary(data):
-    if data['version'] != 4 or len(data['series']) != 7:
+    if data['version'] != 5 or len(data['series']) != 7:
         raise ValueError
-    lines = [f"Orbit v4 · {utc(data['at'])} · {data['slots']:d} cycles"]
+    lines = [f"Orbit v5 · {utc(data['at'])} · {data['slots']:d} cycles"]
     for s in data['series']:
         q = s['quality']
         lines.append(f"{NAMES[s['key']]} | bruts {s['count']:d} | validés {s['verified_count']:d}/{s['checked']:d}"
@@ -80,7 +113,7 @@ def summary(data):
             lines.append(f"  Exclusion · {LABELS[r['venue']]} · {LABELS[r['reason']]} ×{r['count']:d} · {utc(r['at'])}")
         for e in s['reopenings'][:2]:
             state = f"seuil atteint après {e['seconds']:d} s" if e['status'] == 'normalized' else LABELS[e['status']]
-            lines.append(f"  Reprise · {LABELS[e['venue']]} · {utc(e['detected'])} · {state}")
+            lines.append(f"  Reprise confirmée · {LABELS[e['venue']]} · {utc(e['detected'])} · convergence après reprise · {state}")
     return '\n'.join(lines)
 
 
@@ -91,4 +124,4 @@ if __name__ == '__main__':
             raise ValueError
         print(summary(json.loads(raw)))
     except (ValueError, KeyError, TypeError, RecursionError, OverflowError, OSError):
-        raise SystemExit('Rapport Slinky v4 absent ou invalide.') from None
+        raise SystemExit('Rapport Slinky v5 absent ou invalide.') from None

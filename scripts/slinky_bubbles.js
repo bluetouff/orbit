@@ -7,12 +7,18 @@
   const node=(tag,text='')=>{const el=document.createElement(tag);el.textContent=text;return el;};
   const open=node('button'),dialog=node('dialog'),heading=node('div'),title=node('h2'),close=node('button','×');
   const picker=node('input'),note=node('p'),output=node('div'),clear=node('button');
+  const importFile=node('button'),tools=node('div'),guide=node('button');
   open.id='privateStudy';dialog.id='privateReport';title.id='privateHeading';
   heading.className='dialog-heading';dialog.setAttribute('aria-labelledby',title.id);
   open.setAttribute('aria-haspopup','dialog');picker.type='file';picker.accept='.json';
-  output.setAttribute('aria-live','polite');heading.append(title,close);dialog.append(heading,note,picker,output,clear);
+  tools.className='private-tools';picker.hidden=true;note.id='privateHelp';
+  guide.setAttribute('aria-controls',note.id);
+  guide.onclick=()=>{note.hidden=!note.hidden;guide.setAttribute('aria-expanded',String(!note.hidden));};
+  importFile.onclick=()=>picker.click();
+  tools.append(importFile,clear,guide,picker);
+  heading.append(title,close);dialog.append(heading,tools,note,output);
   $('bubbleMotion').before(open);document.body.append(dialog);
-  let report=null,invalid=false,generation=0;
+  let report=null,invalid=false,generation=0,featured=null;
 
   const time=at=>new Date(at*1000).toISOString().slice(0,16).replace('T',' ')+' UTC';
   const int=x=>Number.isSafeInteger(x)&&x>=0;
@@ -46,6 +52,61 @@
   const evidence=['not_checked','latest','matched','invalid','unavailable','empty','no_price','later_only','outside_window'];
   const restrictions=['restricted','transfers','deposit','withdrawal'];
   const measures=['trading','convergence','transfers'];
+  const hours=['1','6','24'];
+  const events={
+    halt:['Cotation suspendue','Trading halted','trading'],resume:['Reprise confirmée','Trading resumed','trading'],
+    lock:['Transferts perturbés','Transfers disrupted','transfers'],restore:['Transferts rétablis','Transfers restored','transfers'],
+    split:['Début de fragmentation','Fragmentation began','prices'],converged:['Prix rapprochés','Prices converged','prices']
+  };
+  const eventTitle=k=>tr(events[k][0],events[k][1]);
+  function validTimeline(s,r){
+    const {timeline,impact}=s.fragmentation,stamp=x=>int(x)&&x>=r.start&&x<=r.at;
+    if(!Array.isArray(timeline)||timeline.length>16||!impact||typeof impact!=='object'||Array.isArray(impact))return false;
+    let total=0;
+    for(const [kind,group] of Object.entries(impact)){
+      if(!Object.hasOwn(events,kind))return false;
+      let count;
+      for(const h of hours){
+        const x=group[h];
+        if(![x.n,x.ranked,x.unusual,x.pending,x.missing,x.censored].every(int)||x.unusual>x.ranked||
+           x.ranked>x.n||!validMetric(x)||(r.finished&&x.pending))return false;
+        const n=x.n+x.pending+x.missing+x.censored;
+        if(!n||n>r.slots||(count!==undefined&&count!==n))return false;
+        count=n;
+      }
+      total+=count;
+    }
+    if(timeline.length!==Math.min(total,16)||s.key.startsWith('dex:')&&total)return false;
+    const seen=new Set();
+    const valid=timeline.every((e,i)=>{
+      const key=e.at+'/'+e.kind;
+      if(!stamp(e.at)||(i&&e.at>timeline[i-1].at)||typeof e.kind!=='string'||!Object.hasOwn(impact,e.kind)||
+          seen.has(key)||![...venues,'pair'].includes(e.venue)||
+          (events[e.kind][2]==='prices'&&e.venue!=='pair')||
+          (e.base!==null&&(!stamp(e.base)||e.base<e.at||e.base>e.at+600)))return false;
+      seen.add(key);
+      if(e.high!==undefined||e.bps!==undefined){
+        if(e.kind!=='split'||!venues.includes(e.high)||!Number.isFinite(e.bps)||e.bps<10||e.bps>10000)return false;
+      }
+      return hours.every(h=>{
+        const m=e[h],summary=impact[e.kind][h],due=(e.base??e.at)+Number(h)*3600;
+        if(m.status!=='measured')return ['pending','censored','missing'].includes(m.status)&&summary[m.status]>0;
+        return summary.n>0&&e.base!==null&&stamp(m.at)&&m.at>=due&&m.at<=due+600&&Number.isFinite(m.usd)&&
+          (s.key==='bitcoin'?m.vs_btc===null:Number.isFinite(m.vs_btc))&&int(m.n)&&m.n<=r.slots&&
+          (m.n<24?m.p90===null:Number.isFinite(m.p90)&&m.p90>=0&&summary.ranked>0);
+      });
+    });
+    if(!valid)return false;
+    // Older events may have rolled off the timeline, but visible counts must still fit.
+    return Object.entries(impact).every(([kind,group])=>hours.every(h=>{
+      const xs=timeline.filter(e=>e.kind===kind).map(e=>e[h]),x=group[h];
+      const measured=xs.filter(m=>m.status==='measured'),ranked=measured.filter(m=>m.p90!==null);
+      const unusual=ranked.filter(m=>Math.abs(m.usd)>m.p90).length;
+      return unusual<=x.unusual&&ranked.length-unusual<=x.ranked-x.unusual&&
+        measured.length-ranked.length<=x.n-x.ranked&&
+        ['pending','missing','censored'].every(k=>xs.filter(m=>m.status===k).length<=x[k]);
+    }));
+  }
   function validFragmentation(s,r){
     const {count,summary:m,clocks}=s.fragmentation;
     if(!int(count)||count>s.checked-s.verified_count||(!count&&m!==null))return false;
@@ -82,7 +143,7 @@
         x.seconds===null&&x.normalized===null&&(x.status==='interrupted'?stamp(x.interrupted)&&x.interrupted>x.detected:
           x.interrupted===null&&x.status===(r.finished?'censored':'pending')))))return false;
     const q=s.quality,f=s.fragmentation.current;
-    if(!validFragmentation(s,r))return false;
+    if(!validFragmentation(s,r)||!validTimeline(s,r))return false;
     if(q.verdict!=='fragmented')return f===null;
     const a=q.venues.Coinbase.matched,b=q.venues.Bitstamp.matched;
     const causes=venues.flatMap(v=>q.venues[v].flags);
@@ -95,7 +156,7 @@
     if(!codes.includes(q.verdict)||!optional(q.at)||!Array.isArray(s.incidents)||s.incidents.length>20||
         !s.incidents.every(i=>venues.includes(i.venue)&&flags.includes(i.kind)&&(i.ref===''||validRef(i.ref))&&
           optional(i.announced)&&stamp(i.seen)&&stamp(i.last_seen)&&i.last_seen>=i.seen&&optional(i.cleared)&&
-          ['1','24'].every(h=>['censored','pending','missing'].includes(i[h].status)||
+          hours.every(h=>['censored','pending','missing'].includes(i[h].status)||
             (i[h].status==='measured'&&stamp(i[h].at)&&Number.isFinite(i[h].usd)&&
               (i[h].vs_btc===null||Number.isFinite(i[h].vs_btc))))))return false;
     if(q.verdict==='unverified')return q.at===null&&Object.keys(q.venues).length===0;
@@ -122,7 +183,7 @@
       s.history[0]?.verdict==='verified'&&s.history[0].bps===row.bps);
   }
   function validate(r){
-    if(r?.version!==4||!int(r.start)||!int(r.at)||r.at>Math.floor(Date.now()/1000)||r.end!==r.start+604800||
+    if(r?.version!==5||!int(r.start)||!int(r.at)||r.at>Math.floor(Date.now()/1000)||r.end!==r.start+604800||
         r.start>r.at||r.at>r.end||r.finished!==(r.at===r.end)||!int(r.slots)||!int(r.expected)||
         r.slots>r.expected||r.expected>2016||!Array.isArray(r.series)||r.series.length!==7||
         new Set(r.series.map(s=>s.key)).size!==7)return false;
@@ -151,7 +212,7 @@
            Boolean(row.qualified)!==Boolean(row.unusual&&row.z>=1&&Math.abs(row.relative)>=.5))return false;
         before=row.at;
       }
-      for(const h of ['1','24'])for(const kind of ['all','qualified']){
+      for(const h of hours)for(const kind of ['all','qualified']){
         const m=s.results[h][kind];
         if(![m.episodes,m.pending,m.censored,m.missing_gap,m.missing_price].every(int)||
             ![m.usd,m.vs_btc,m.change_bps].every(validMetric))return false;
@@ -175,25 +236,36 @@
         const split=fragment&&now-fragment.first<=300;
         if(!orange&&!red&&!violet&&!split)continue;
         const text=orange?'CEX/CEX '+decimal(row.bps)+tr(' pb',' bp'):[...issues].map(msg).join(' · ');
-        active.set(s.key,{red,violet,orange,split,text:split?msg('fragmented')+' · '+decimal(fragment.bps)+tr(' pb',' bp')+' · '+text:text});
+        const premium=split?s.history[0].high+' +'+decimal(fragment.bps/100,3)+'%':'';
+        active.set(s.key,{red,violet,orange,split,premium,bps:split?fragment.bps:0,
+          text:split?msg('fragmented')+' · '+premium+' · '+text:text});
       }
     }
-    const label=tr('Écarts privés','Private spreads')+(active.size?' · '+active.size:'');
+    const top=[...active].sort((a,b)=>b[1].bps-a[1].bps||Number(b[1].violet)-Number(a[1].violet))[0];
+    featured=top?.[0];
+    const label='≠ Fragmentation'+(top?.[1].split?' · '+names[featured]+' · '+top[1].premium:
+      active.size?' · '+active.size:report?tr(' · bilan',' · report'):tr(' · privé',' · private'));
+    open.toggleAttribute('data-split',Boolean(top?.[1].split));
     if(open.textContent!==label)open.textContent=label;
     for(const button of document.querySelectorAll('#bubbleFields .orbit-bubble,#bubbleBenchmark')){
       const signal=active.get(button.dataset.bubble||'bitcoin');
       button.toggleAttribute('data-private-gap',Boolean(signal?.orange));
       button.toggleAttribute('data-private-transfer',Boolean(signal?.violet));
       const split=button.querySelector('.private-split');
-      if(signal?.split&&!split){
-        const mark=node('i','≠');mark.className='private-split';mark.setAttribute('aria-hidden','true');button.append(mark);
-      }else if(!signal?.split)split?.remove();
+      if(signal?.split){
+        const mark=split||node('i','≠');
+        if(!split){
+          mark.className='private-split';mark.setAttribute('aria-hidden','true');
+          mark.append(node('span'));button.append(mark);
+        }
+        if(mark.lastChild.textContent!==signal.premium)mark.lastChild.textContent=signal.premium;
+      }else split?.remove();
       const dot=button.querySelector('.private-halt');
       if(signal?.red&&!dot){
         const mark=node('i');mark.className='private-halt';mark.setAttribute('aria-hidden','true');button.append(mark);
       }else if(!signal?.red)dot?.remove();
       if(signal){
-        button.setAttribute('aria-description',label+' · '+signal.text);
+        button.setAttribute('aria-description','Orbit Fragmentation · '+signal.text);
       }else if(button.hasAttribute('data-private-mark'))button.removeAttribute('aria-description');
       button.toggleAttribute('data-private-mark',Boolean(signal));
     }
@@ -220,7 +292,7 @@
     }
     if(f.count)card.append(node('p',f.count+tr(' écarts ≥ 10 pb sous restriction, hors statistiques ordinaires.',
       ' gaps ≥ 10 bp under restrictions, excluded from ordinary statistics.')));
-    const titles={trading:tr('Reprise des échanges','Trading resumption'),
+    const titles={trading:tr('Reprise des échanges · durée d’arrêt','Trading resumption · downtime'),
       convergence:tr('Convergence des prix','Price convergence'),transfers:tr('Retour des transferts','Transfer recovery')};
     for(const key of measures){
       const rows=f.clocks[key],group=node('div'),seen=new Set(),past=node('details');
@@ -243,6 +315,100 @@
     section.append(card);
   }
 
+  const signed=x=>(x>0?'+':'')+decimal(x,Math.abs(x)>0&&Math.abs(x)<0.01?5:2)+'%';
+  function instant(x){
+    const iso=new Date(x*1000).toISOString(),month=iso.slice(5,7),day=iso.slice(8,10);
+    return tr(day+'/'+month,month+'/'+day)+' '+iso.slice(11,19)+' UTC';
+  }
+  function panel(className,tag='div'){
+    const el=node(tag);el.className=className;return el;
+  }
+  function optionsBar(label){
+    const el=panel('private-options');
+    el.setAttribute('role','group');el.setAttribute('aria-label',label);return el;
+  }
+  function option(bar,label,action){
+    const b=node('button',label);b.type='button';
+    b.onclick=()=>{
+      for(const x of bar.children)x.setAttribute('aria-pressed',String(x===b));
+      action();
+    };
+    bar.append(b);return b;
+  }
+  function eventPanel(el,event){
+    const where=event.venue==='pair'?'Coinbase + Bitstamp':event.venue;
+    el.replaceChildren(node('h4',eventTitle(event.kind)),node('small',where+' · '+instant(event.at)));
+    if(event.high)el.append(node('b',event.high+' +'+decimal(event.bps/100,4)+'%'));
+    if(event.base)el.append(node('small',tr('Cours de départ · ','Starting quote · ')+instant(event.base)));
+    for(const h of hours){
+      const x=event[h],line=panel('private-return');
+      line.append(node('b','+'+h+' h'));
+      if(x.status==='measured'){
+        const data=node('div'),pct=node('b',signed(x.usd)+' USD');
+        pct.dataset.direction=x.usd>0?'up':x.usd<0?'down':'flat';
+        data.append(pct);
+        if(x.vs_btc!==null)data.append(node('span',signed(x.vs_btc)+' vs BTC'));
+        data.append(node('small',instant(x.at)));
+        if(x.p90===null)data.append(node('small',tr('Historique court · ','Short history · ')+x.n+'/24'));
+        else{
+          const high=Math.abs(x.usd)>x.p90;
+          const rank=node('small',(high?tr('Inhabituel','Unusual'):tr('Dans la plage','Within range'))+
+            ' · P90 '+decimal(x.p90,Math.abs(x.p90)<.01?5:2)+'% · n='+x.n);
+          if(high)rank.className='private-outlier';
+          data.append(rank);
+        }
+        line.append(data);
+      }else line.append(node('span',x.status==='missing'?tr('Mesure indisponible','Unavailable'):msg(x.status)));
+      el.append(line);
+    }
+  }
+  function timeline(section,s){
+    const {timeline:rows,impact}=s.fragmentation;
+    if(!rows.length)return;
+    const wrap=panel('private-timeline'),grid=panel('private-explorer'),detail=panel('private-event');
+    const list=optionsBar(tr('Événements','Events')),filters=optionsBar(tr('Filtrer la chronologie','Filter timeline'));
+    list.classList.add('private-rail');
+    detail.setAttribute('aria-live','polite');
+    grid.append(list,detail);
+    const heading=tr('Chronologie','Timeline');
+    wrap.append(node('h4',heading),filters,grid);
+    const categories={all:tr('Tout','All'),prices:tr('Prix','Prices'),trading:tr('Cotation','Trading'),transfers:tr('Transferts','Transfers')};
+    for(const [key,label] of Object.entries(categories)){
+      const selected=rows.filter(e=>key==='all'||events[e.kind][2]===key);
+      if(!selected.length)continue;
+      option(filters,label,()=>{
+        list.replaceChildren();
+        for(const e of selected){
+          const b=option(list,'',()=>eventPanel(detail,e));
+          b.dataset.type=events[e.kind][2];
+          b.append(node('small',instant(e.at)),node('b',eventTitle(e.kind)));
+          if(e.venue!=='pair')b.append(node('small',e.venue));
+        }
+        list.firstChild.click();list.scrollTop=0;
+      });
+    }
+    filters.firstChild.click();
+    const counts=node('details'),title=tr('Bilan sur toute l’étude','Whole study results');
+    counts.append(node('summary',title));
+    for(const [kind,group] of Object.entries(impact)){
+      counts.append(node('h4',eventTitle(kind)));
+      for(const h of hours){
+        const x=group[h],row=panel('private-return'),value=node('div');
+        row.append(node('b','+'+h+' h'),value);
+        const ratio=x.ranked?x.unusual+'/'+x.ranked+tr(' inhabituels',' unusual'):tr('Comparaison indisponible','No comparison yet');
+        value.append(node('b',ratio));
+        if(x.n)value.append(node('span',tr('Médiane ','Median ')+signed(x.median)+' USD · n='+x.n));
+        const notes=[['pending',msg('pending')],['missing',tr('Sans mesure','Unavailable')],['censored',msg('censored')]]
+          .filter(([k])=>x[k]).map(([k,label])=>label+' '+x[k]);
+        if(notes.length)value.append(node('small',notes.join(' · ')));
+        counts.append(row);
+      }
+    }
+    wrap.append(counts,node('p',tr(
+      '16 derniers événements au maximum. Rendements CoinGecko depuis le premier cours comparable après le constat. Inhabituel si la variation absolue en USD dépasse le 90ᵉ percentile des périodes antérieures de même durée (24 minimum). Les périodes peuvent se chevaucher. Aucun lien de causalité établi.',
+      'Up to 16 recent events. CoinGecko returns from the first comparable quote after detection. Unusual means the absolute USD move exceeded the 90th percentile of earlier windows of the same length (at least 24). Windows may overlap. No causal link established.')));
+    section.append(wrap);
+  }
   function breakdown(section,s){
     fragmentation(section,s);
     const latest=s.reopenings[0];
@@ -276,11 +442,19 @@
 
   function detail(section,s){
     const q=s.quality;
-    const coverage=s.checked?s.verified_count+'/'+s.checked+tr(' contrôles réussis',' checks passed'):tr('Aucun relevé contrôlé','No samples checked');
+    const coverage=s.checked?s.verified_count+'/'+s.checked+tr(' en série ordinaire',' in regular series'):tr('Aucun relevé contrôlé','No samples checked');
     const badge=node('strong',msg(q.verdict)+' · '+coverage);
     badge.className='private-verdict';badge.dataset.checked=q.verdict;section.append(badge);
     if(s.count>s.checked)section.append(node('p',(s.count-s.checked)+tr(' relevés bruts hors contrôle',' unchecked raw samples')));
-    if(q.at)section.append(node('p',tr('Contrôle du ','Checked ')+time(q.at)));
+    if(q.at)section.append(node('p',tr('Contrôle du ','Checked ')+instant(q.at)));
+    const m=s.fragmentation.summary;
+    if(m){
+      const lead=panel('private-lead');
+      lead.append(node('b',m.high+' +'+decimal(m.bps/100,4)+'%'+tr(' sur ',' over ')+m.low),
+        node('small',tr('Dernière prime sous restriction','Last premium under restrictions')+' · '+instant(m.at)));
+      section.append(lead);
+    }
+    timeline(section,s);
     for(const name of q.at?venues:[]){
       const v=q.venues[name],line=node('p'),age=v.last===null?null:q.at-v.last;
       const last=age===null?tr('dernière transaction inconnue','last trade unknown'):
@@ -294,8 +468,8 @@
     if(!s.incidents.length)return;
     const history=node('details');
     history.append(node('summary',tr('Incidents observés','Observed incidents')+' · '+s.incidents.length),
-      node('p',tr('Variation du marché après le premier constat, sans lien de causalité établi.',
-        'Market return after first detection, with no causal attribution.')));
+      node('p',tr('Variation depuis le cours du cycle de détection. La chronologie utilise le cours postérieur au constat.',
+        'Returns use the detection cycle quote. The timeline uses the subsequent quote.')));
     for(const issue of s.incidents){
       const p=node('p');
       p.append(node('b',issue.venue+' · '+msg(issue.kind)));
@@ -307,7 +481,7 @@
       if(issue.announced)p.append(node('br'),tr('Annonce ','Announced ')+time(issue.announced));
       p.append(node('br'),tr('Vu ','Seen ')+time(issue.seen)+' → '+time(issue.last_seen));
       if(issue.cleared)p.append(node('br'),tr('Alerte absente le ','Alert absent at ')+time(issue.cleared));
-      for(const h of ['1','24']){
+      for(const h of hours){
         const m=issue[h];
         const text=m.status==='measured'?decimal(m.usd)+'% USD'+(m.vs_btc===null?'':' · '+decimal(m.vs_btc)+'% vs BTC'):
           m.status==='missing'?tr('Sans mesure','Unavailable'):msg(m.status);
@@ -327,23 +501,37 @@
   }
   new MutationObserver(showAsset).observe($('assetIdentity'),{childList:true});
   function show(){
-    title.textContent=tr('Écarts entre places','Venue spreads');
+    title.textContent='Orbit Fragmentation';
     close.setAttribute('aria-label',tr('Fermer','Close'));
     picker.setAttribute('aria-label',tr('Charger le bilan privé','Open private report'));
-    clear.textContent=tr('Effacer de cet onglet','Clear from tab');clear.hidden=!report;
+    clear.textContent=tr('Effacer','Clear');clear.hidden=!report;
+    importFile.textContent=report?tr('Remplacer','Replace'):tr('Charger le rapport privé','Load private report');
+    guide.textContent=tr('Légende','Legend');
+    note.hidden=Boolean(report);guide.setAttribute('aria-expanded',String(!note.hidden));
     showAsset();
-    note.textContent=tr('Contrôles à la date du fichier local. Orange pour une divergence confirmée, ≠ pour un écart d’au moins 10 pb sous restriction, violet pointillé pour des transferts perturbés et point rouge pour une cotation restreinte ou ancienne. Marqueurs sur les bulles 24 h en direct pendant 5 min au maximum.',
-      'Checks as of the local report. Orange for confirmed divergence, ≠ for a gap of at least 10 bp under restrictions, dashed violet for disrupted transfers and a red dot for restricted or stale trading. Markers on live 24h bubbles for up to 5 min.');
+    note.textContent=tr('Le rapport JSON v5 reste dans cet onglet. Orange pour une divergence confirmée, ≠ pour un écart d’au moins 10 pb sous restriction, violet pointillé pour des transferts perturbés et point rouge pour une cotation restreinte ou ancienne. Marqueurs sur les bulles 24 h en direct pendant 5 min au maximum.',
+      'The v5 JSON report stays in this tab. Orange for confirmed divergence, ≠ for a gap of at least 10 bp under restrictions, dashed violet for disrupted transfers and a red dot for restricted or stale trading. Markers on live 24h bubbles for up to 5 min.');
     output.replaceChildren();
-    if(invalid)output.append(node('p',tr('Rapport invalide.','Invalid report.')));
+    if(invalid){
+      const error=node('p',tr('Rapport invalide.','Invalid report.'));
+      error.setAttribute('role','alert');output.append(error);
+    }
     if(!report)return;
     const bp=tr(' pb',' bp'),mval=(x,unit)=>x.n?decimal(x.median)+unit+' (n='+x.n+')':'∅';
-    output.append(node('p',(report.finished?tr('Terminé','Finished'):tr('Relevé','Snapshot'))+' · '+time(report.at)+
+    output.append(node('p',(report.finished?tr('Terminé','Finished'):tr('Relevé','Snapshot'))+' · '+instant(report.at)+
       ' · '+report.slots+'/'+report.expected+' '+tr('cycles','cycles')));
+    const tabs=optionsBar(tr('Actifs du pilote','Pilot assets')),content=node('div');
+    tabs.classList.add('private-assets');
+    output.append(tabs,content);
+    const initial=featured||report.series.slice().sort((a,b)=>
+      (b.fragmentation.timeline[0]?.at||0)-(a.fragmentation.timeline[0]?.at||0))[0].key;
     for(const s of report.series){
       const section=node('section'),r=s.verified[0],dex=s.key.startsWith('dex:');
+      const tab=option(tabs,names[s.key]+(dex?'/USDC':''),()=>content.replaceChildren(section));
+      tab.dataset.key=s.key;
+      if(s.fragmentation.timeline.length)tab.dataset.events='true';
       const h=node('h3',names[s.key]+(dex?'/USDC · CEX/DEX':'/USD · CEX/CEX')+' · '+s.count);
-      section.append(h);output.append(section);
+      section.append(h);
       if(!dex)detail(section,s);
       else section.append(node('p',tr('Échanges observés uniquement. Disponibilité des transferts non vérifiée.',
         'Observed swaps only. Transfer availability unverified.')));
@@ -360,9 +548,9 @@
       section.append(node('p',meta.filter(Boolean).join(' · ')));
       const details=node('details');
       details.append(node('summary',tr('Historique et résultats','History and outcomes')));
-      for(const hours of ['1','24'])for(const kind of ['all','qualified']){
-        const result=s.results[hours][kind];
-        details.append(node('h4','+'+hours+' h · '+(kind==='qualified'?tr('Qualifiés','Qualified'):tr('Tous','All'))+' · '+result.episodes),
+      for(const horizon of hours)for(const kind of ['all','qualified']){
+        const result=s.results[horizon][kind];
+        details.append(node('h4','+'+horizon+' h · '+(kind==='qualified'?tr('Qualifiés','Qualified'):tr('Tous','All'))+' · '+result.episodes),
           node('p',tr('En attente ','Pending ')+result.pending+tr(' · hors fenêtre ',' · outside window ')+result.censored+
           tr(' · médianes',' · medians')+' · Δ '+mval(result.change_bps,bp)+' · USD '+mval(result.usd,'%')+' · vs BTC '+mval(result.vs_btc,'%')));
       }
@@ -370,8 +558,9 @@
       for(const v of s.verified)details.append(node('p',time(v.at)+' · '+decimal(v.bps)+bp+' · '+v.low+' → '+v.high));
       section.append(details);
     }
+    [...tabs.children].find(tab=>tab.dataset.key===initial).click();
   }
-  open.onclick=()=>{show();dialog.showModal();};
+  open.onclick=()=>{show();dialog.showModal();dialog.scrollTop=0;};
   close.onclick=()=>dialog.close();
   clear.onclick=()=>{generation++;picker.value='';report=null;invalid=false;paint();show();};
   picker.onchange=async()=>{

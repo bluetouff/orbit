@@ -18,10 +18,10 @@ function report(at){
       Bitstamp:{market:'operational',mode:null,evidence:'matched',last:at-3,matched:at-3,flags:[],notices:[]}};
     const quality=history.length?{verdict:'verified',at,venues}:{verdict:'unverified',at:null,venues:{}};
     return {key,count:history.length,history,checked:history.length,verified:history,verified_count:history.length,
-      fragmentation:{count:0,current:null,summary:null,clocks:{trading:[],convergence:[],transfers:[]}},
-      transitions:[],reopenings:[],rejections:[],incidents:[],quality,results:{1:horizon,24:horizon}};
+      fragmentation:{count:0,current:null,summary:null,clocks:{trading:[],convergence:[],transfers:[]},timeline:[],impact:{}},
+      transitions:[],reopenings:[],rejections:[],incidents:[],quality,results:{1:horizon,6:horizon,24:horizon}};
   });
-  return {version:4,start:at-7200,end:at-7200+604800,at,finished:false,slots:25,expected:25,series};
+  return {version:5,start:at-86400,end:at-86400+604800,at,finished:false,slots:289,expected:289,series};
 }
 
 async function main(){
@@ -76,7 +76,7 @@ async function main(){
     q.venues.Coinbase.matched=null;q.venues.Bitstamp.flags=['withdrawal'];
     eth.history[0].verdict='blocked';eth.verified=[];eth.verified_count=0;
     eth.incidents=[{kind:'halted',ref:'abcdef123456',venue:'Coinbase',announced:now-600,seen:now-300,last_seen:now,cleared:null,
-      1:{status:'pending'},24:{status:'censored'}}];
+      1:{status:'pending'},6:{status:'pending'},24:{status:'censored'}}];
     q.venues.Coinbase.market='halted';q.venues.Coinbase.evidence='outside_window';
     await load(blocked);
     await coin.locator('.private-halt').waitFor({state:'attached'});
@@ -98,13 +98,37 @@ async function main(){
     item.reopenings=[{venue:'Coinbase',announced:now-1250,trade:now-1205,detected:now-1200,normalized:now-300,
       seconds:900,status:'normalized',interrupted:null}];
     const pending={basis:'observed',status:'pending',end:null,seconds:null};
+    const waiting={n:0,ranked:0,unusual:0,median:null,pending:1,missing:0,censored:0};
+    const later={status:'pending'},unmeasured={1:waiting,6:waiting,24:waiting};
+    const done={status:'measured',at:now-3600,usd:-2.75,vs_btc:-1.3,n:42,p90:1.75};
     item.fragmentation={count:1,current:{first:now-3,last:now-1,bps:20},
+      timeline:[{kind:'split',at:now,venue:'pair',base:null,high:'Coinbase',bps:20,1:later,6:later,24:later},
+        {kind:'resume',at:now-7300,venue:'Coinbase',base:now-7200,1:done,6:later,24:later}],
+      impact:{split:unmeasured,resume:{...unmeasured,1:{...waiting,n:1,ranked:1,unusual:1,median:-2.75,pending:0}}},
       summary:{at:now,high:'Coinbase',low:'Bitstamp',high_counts:{Coinbase:1,Bitstamp:0},maximum:20,median:20,bps:20},
       clocks:{trading:[{venue:'Coinbase',basis:'announced',start:now-8450,end:now-1250,seconds:7200,status:'measured'}],
         transfers:[{...pending,venue:'Bitstamp',start:now-1000}],convergence:[{...pending,venue:'pair',start:now}]}};
     await load(split);
     await coin.locator('.private-split').waitFor({state:'attached'});
+    assert.match(await page.locator('#privateStudy').textContent(),/ETH · Coinbase \+0,200%/);
+    assert.match(await coin.getAttribute('aria-description'),/Coinbase \+0,200%/);
     assert.equal(await ring.count(),0);
+    const reportView=page.locator('#privateReport'),timeline=reportView.locator('.private-timeline');
+    await reportView.locator('[data-key="dex:ethereum"]').click();
+    assert.equal(await timeline.count(),0);
+    await reportView.locator('[data-key="ethereum"]').click();
+    assert.equal(await timeline.locator('.private-rail button').count(),2);
+    await timeline.getByRole('button',{name:'Cotation',exact:true}).click();
+    assert.equal(await timeline.locator('.private-rail button').count(),1);
+    assert.match(await timeline.locator('.private-event').innerText(),/Inhabituel · P90 1,75%/);
+    assert.match(await timeline.locator('.private-event').innerText(),/-1,30% vs BTC/);
+    await timeline.getByRole('button',{name:'Tout',exact:true}).click();
+    await timeline.locator('.private-rail button').last().focus();
+    await page.keyboard.press('Enter');
+    assert.match(await timeline.locator('.private-event').innerText(),/Reprise confirmée/);
+    await timeline.locator('summary').click();
+    assert.match(await timeline.innerText(),/1\/1 inhabituels/);
+    await timeline.locator('summary').click();
     const card=page.locator('#privateReport .private-fragmentation');
     const details=await card.innerText();
     for(const text of ['Orbit Fragmentation','Coinbase +0,2000% sur Bitstamp','Médiane 0,2000%',
@@ -117,6 +141,7 @@ async function main(){
     await page.keyboard.press('Escape');
     await coin.focus();await page.keyboard.press('Enter');
     await page.locator('#privateAsset .private-fragmentation').waitFor();
+    assert.equal(await page.locator('#privateAsset .private-return:visible').count(),3);
     assert.ok(await page.locator('#privateAsset').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
     await page.keyboard.press('Escape');
     await page.locator('#privateStudy').click();
@@ -133,7 +158,9 @@ async function main(){
     assert.match(await card.innerText(),/Bitstamp · En attente/);
     assert.equal(await coin.locator('.private-split').count(),0);
     assert.equal(await ring.count(),0);
-    for(const mutate of [f=>f.summary.high_counts.Bitstamp++,f=>f.clocks.trading[0].seconds++,
+    for(const mutate of [f=>f.timeline[0].kind='__proto__',f=>f.timeline[1][1].at=now-3800,
+        f=>f.timeline[1][1].n=12,f=>f.impact.resume[1].unusual++,f=>f.timeline[0].high='<script>',
+        f=>f.summary.high_counts.Bitstamp++,f=>f.clocks.trading[0].seconds++,
         f=>f.clocks.convergence[0].end=now+1,f=>f.summary.high='<br>']){
       const invalid=structuredClone(split);
       mutate(invalid.series[1].fragmentation);

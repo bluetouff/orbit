@@ -305,9 +305,9 @@ def status_line(report):
     deadline = dt.datetime.fromtimestamp(report['end'], dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     line = (f"Private study slots={report['slots']} comparisons={total} "
             f"seen CEX/CEX={cex}/5 CEX/DEX={len(seen)-cex}/2 ends={deadline}")
-    if report.get('version') == 4:
+    if report.get('version') == 5:
         checked = sum(row['verified_count'] for row in report['series'])
-        line += f" v4 verified={checked}"
+        line += f" v5 verified={checked}"
     return line
 
 

@@ -277,7 +277,7 @@ class ReviewTests(unittest.TestCase):
         self.put(3)
         out = stats.publish(self.db, self.root, NOW, NOW+stats.WEEK, review=self.audit)
         self.assertEqual([r['status'] for r in out['series'][4]['reopenings']], ['censored', 'interrupted'])
-        self.assertEqual(out['version'], 4)
+        self.assertEqual(out['version'], 5)
 
     def test_rejection_causes_exclude_absence_and_cover_previous_checks(self):
         d = feed()
@@ -412,6 +412,43 @@ class ReviewTests(unittest.TestCase):
         self.assertIsNone(s['fragmentation']['summary'])
         self.assertEqual(self.db.execute('SELECT bps FROM gaps WHERE slot=0').fetchone()[0], 75)
 
+    def test_six_observed_events_deduplicate_repeated_gaps_and_simultaneous_halts(self):
+        d = feed()
+        d['/products'][0]['trading_disabled'] = True
+        d['/api/v2/markets/'][0]['trading'] = 'Disabled'
+        self.put(0, d)
+        self.restricted(1)
+        self.restricted(2)
+        self.restricted(3, '100.05')
+        self.restricted(4, '100.05')
+        self.put(5)
+        self.put(13, market=103)
+        s = self.put(73, market=102)
+        f = s['fragmentation']
+        self.assertEqual(f['count'], 2)
+        self.assertEqual([x['kind'] for x in f['timeline']],
+                         ['restore', 'converged', 'split', 'resume', 'lock', 'halt'])
+        self.assertEqual(f['timeline'][-1]['venue'], 'pair')
+        self.assertEqual(f['timeline'][2]['high'], 'Coinbase')
+        self.assertEqual(f['impact']['split']['1']['median'], 3)
+        self.assertEqual(f['impact']['split']['6']['median'], 2)
+        self.assertEqual(f['impact']['split']['24']['pending'], 1)
+        self.assertIn('6', s['results'])
+        text = slinky_report.summary(json.loads((self.root/'report.json').read_text()))
+        self.assertIn('+6 h +2.000% USD', text)
+        self.assertIn('Reprise confirmée', text)
+
+    def test_timeline_limit_does_not_limit_whole_study_counts(self):
+        for i in range(10):
+            self.restricted(3*i)
+            self.put(3*i+1, price='100.01')
+            s = self.put(3*i+2, price='100.02')
+        f = s['fragmentation']
+        self.assertEqual(len(f['timeline']), 16)
+        self.assertEqual(f['timeline'][0]['kind'], 'converged')
+        self.assertEqual(f['impact']['split']['24']['pending'], 10)
+        self.assertEqual(f['impact']['split']['1']['n'], 6)
+
     def test_existing_v3_fragments_survive_reopening_the_review_database(self):
         self.restricted(0)
         self.restricted(1, '100.22')
@@ -484,21 +521,21 @@ class UpgradeTests(unittest.TestCase):
     def test_checked_upgrade_and_rollback(self):
         deadline = dt.datetime.fromtimestamp(NOW+stats.WEEK, dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
         status = f'Private study slots=25 comparisons=40 seen CEX/CEX=5/5 CEX/DEX=2/2 ends={deadline}'
-        for mode in ('ok', 'changed', 'failure', 'reduced', 'deadline', 'repeated', 'v2', 'v3', 'lost_verified'):
+        for mode in ('ok', 'changed', 'failure', 'reduced', 'deadline', 'repeated', 'v2', 'v3', 'v4', 'lost_verified'):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp).resolve()
-                prior = '2' if mode == 'v2' else '3' if mode in ('v3','lost_verified') else None
-                files = {root/'orbit_slinky.py': b'v4\n', root/'orbit_venues.py': b'new\n',
+                prior = mode[1:] if mode in ('v2', 'v3', 'v4') else '4' if mode == 'lost_verified' else None
+                files = {root/'orbit_slinky.py': b'v5\n', root/'orbit_venues.py': b'new\n',
                          root/'orbit_fragmentation.py': b'module\n', root/deploy.UNIT:b'v1\n'}
                 for path, data in files.items():
                     if mode == 'repeated':
                         path.write_bytes(data)
-                    elif path.name != 'orbit_fragmentation.py' and (prior or path.name != 'orbit_venues.py'):
+                    elif prior == '4' or path.name != 'orbit_fragmentation.py' and (prior or path.name != 'orbit_venues.py'):
                         path.write_bytes(b'changed' if mode=='changed' else b'v1\n')
                 (root/'slinky').write_bytes(b'trusted')
                 state = {'ActiveState':'active','UnitFileState':'enabled','StatusText':status}
                 if mode == 'repeated':
-                    state['StatusText'] += ' v4 verified=1'
+                    state['StatusText'] += ' v5 verified=1'
                 if prior:
                     state['StatusText'] += f' v{prior} verified=1'
                 def systemctl(action, unit):
@@ -508,9 +545,9 @@ class UpgradeTests(unittest.TestCase):
                         elif mode == 'failure':
                             raise ValueError('startup')
                         else:
-                            state['StatusText'] = status+' v4 verified=1'
+                            state['StatusText'] = status+' v5 verified=1'
                             if mode == 'lost_verified':
-                                state['StatusText'] = status+' v4 verified=0'
+                                state['StatusText'] = status+' v5 verified=0'
                             if mode == 'reduced':
                                 state['StatusText'] = state['StatusText'].replace('=40 ', '=0 ')
                             if mode == 'deadline':
@@ -522,15 +559,15 @@ class UpgradeTests(unittest.TestCase):
                         patch.object(deploy.time,'time',return_value=NOW+100), \
                         patch.object(deploy,'property_value',side_effect=lambda u,k:state[k]), \
                         patch.object(deploy,'systemctl',side_effect=systemctl) as ctl:
-                    if mode in ('ok', 'repeated', 'v2', 'v3'):
+                    if mode in ('ok', 'repeated', 'v2', 'v3', 'v4'):
                         deploy.upgrade(files)
-                        self.assertEqual((root/'orbit_slinky.py').read_bytes(), b'v4\n')
+                        self.assertEqual((root/'orbit_slinky.py').read_bytes(), b'v5\n')
                         self.assertEqual(ctl.call_count, 0 if mode == 'repeated' else 2)
                     else:
                         with self.assertRaises(ValueError):
                             deploy.upgrade(files)
                         self.assertEqual((root/'orbit_venues.py').exists(), bool(prior))
-                        self.assertFalse((root/'orbit_fragmentation.py').exists())
+                        self.assertEqual((root/'orbit_fragmentation.py').exists(), prior == '4')
                         if mode != 'changed':
                             self.assertEqual((root/'orbit_slinky.py').read_bytes(), b'v1\n')
                         else:

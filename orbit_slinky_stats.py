@@ -287,7 +287,8 @@ def settle(db, cid, match, slot, now):
                       AND normalized IS NULL AND interrupted IS NULL''', (now, cid, prev['first']))
 
 
-def diagnostics(raw, db, cid, latest, finished):
+def diagnostics(raw, db, cid, latest, now, end):
+    finished = now >= end
     transitions = [dict(r) for r in db.execute('''SELECT venue,at,market,mode,limits FROM transitions
         WHERE cid=? ORDER BY slot DESC,venue LIMIT 24''', (cid,))]
     for row in transitions:
@@ -321,7 +322,7 @@ def diagnostics(raw, db, cid, latest, finished):
             entry['at'] = max(entry['at'], row['at'])
     reasons = sorted(rejected.values(), key=lambda x: (-x['count'], x['venue'], x['reason']))
     return dict(transitions=transitions, reopenings=recoveries, rejections=reasons,
-                fragmentation=fragmentation.report(raw, db, cid, latest, finished, GAP_THRESHOLD, STEP))
+                fragmentation=fragmentation.report(raw, db, cid, latest, now, end, GAP_THRESHOLD, STEP))
 
 
 def review_slot(db, slot, checks, samples, quotes, now, observed, fragments, price_only):
@@ -361,7 +362,7 @@ def incident_history(db, cid, now, end):
     history = []
     for row in rows:
         item = {k: row[k] for k in ('venue', 'kind', 'ref', 'announced', 'seen', 'last_seen', 'cleared', 'observed')}
-        for hours in (1, 24):
+        for hours in fragmentation.HOURS:
             due = row['seen']+hours*3600
             cutoff = min(due+600, now, end-1)
             future = db.execute('''SELECT q.* FROM quotes q JOIN ticks t USING(slot) WHERE q.cid=?
@@ -383,7 +384,7 @@ def publish(db, directory, start, now, *, review):
     end = start+WEEK
     slots = db.execute('SELECT count(at) FROM ticks').fetchone()[0]
     latest = db.execute('SELECT max(slot) FROM ticks WHERE at IS NOT NULL').fetchone()[0]
-    report = dict(version=4, start=start, end=end, at=min(now, end), finished=now >= end,
+    report = dict(version=5, start=start, end=end, at=min(now, end), finished=now >= end,
                   slots=slots, expected=min(WEEK//STEP, 1+(now-start)//STEP),
                   cooldown=[dict(r) for conn in (db, review) for r in
                             conn.execute('SELECT * FROM cooldown WHERE until_at>?', (now,))], series=[])
@@ -409,9 +410,9 @@ def publish(db, directory, start, now, *, review):
             if all('market' in info for info in detail.values()):
                 quality.update(verdict=current['verdict'], at=current['at'], venues=detail)
         report['series'].append(dict(key=key, count=count, history=history, checked=checked, verified_count=n, verified=verified,
-                                     **diagnostics(db, review, key, latest, now >= end),
+                                     **diagnostics(db, review, key, latest, now, end),
                                      quality=quality, incidents=incident_history(review, key, now, end),
-                                     results={str(h): outcomes(review, key, h, now, end) for h in (1, 24)}))
+                                     results={str(h): outcomes(review, key, h, now, end) for h in fragmentation.HOURS}))
     tmp = directory/'report.tmp'
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, 'w') as stream:
