@@ -6,6 +6,7 @@ import os
 import sqlite3
 import statistics
 
+import orbit_fragmentation as fragmentation
 from orbit_spreads import ASSETS, DAY, MAX_AGE
 
 WEEK = 7*DAY
@@ -207,6 +208,8 @@ def open_review(path, start):
             last_seen INTEGER, market TEXT, mode TEXT, limits TEXT, PRIMARY KEY(cid,venue,slot));
         CREATE TABLE IF NOT EXISTS reopenings(cid TEXT, venue TEXT, slot INTEGER, detected INTEGER,
             announced INTEGER, trade INTEGER, normalized INTEGER, interrupted INTEGER, PRIMARY KEY(cid,venue,slot));
+        CREATE TABLE IF NOT EXISTS price_only(cid TEXT, slot INTEGER, first INTEGER, last INTEGER,
+            bps REAL, PRIMARY KEY(cid,slot));
         CREATE TABLE IF NOT EXISTS fragments(cid TEXT, slot INTEGER, first INTEGER, last INTEGER,
             bps REAL, PRIMARY KEY(cid,slot));
         CREATE INDEX IF NOT EXISTS ongoing ON incidents(cid,venue) WHERE cleared IS NULL;
@@ -276,13 +279,15 @@ def settle(db, cid, match, slot, now):
     """Two separate post-reopening sub-threshold observations, with no gaps in between."""
     if match['bps'] >= GAP_THRESHOLD:
         return
-    prev = db.execute('SELECT first,at,bps FROM gaps WHERE series=? AND slot=?', (cid, slot-1)).fetchone()
-    if prev and prev['bps'] < GAP_THRESHOLD and 0 < now-prev['at'] <= STEP+90:
+    prev = db.execute('''SELECT slot,first,at,bps FROM gaps WHERE series=? AND slot=?
+                      UNION ALL SELECT slot,first,t.at,bps FROM price_only JOIN ticks t USING(slot)
+                      WHERE cid=? AND slot=?''', (cid, slot-1, cid, slot-1)).fetchone()
+    if fragmentation.converged(prev, slot, now, match['bps'], GAP_THRESHOLD, STEP):
         db.execute('''UPDATE reopenings SET normalized=? WHERE cid=? AND detected<=?
                       AND normalized IS NULL AND interrupted IS NULL''', (now, cid, prev['first']))
 
 
-def diagnostics(db, cid, latest, finished):
+def diagnostics(raw, db, cid, latest, finished):
     transitions = [dict(r) for r in db.execute('''SELECT venue,at,market,mode,limits FROM transitions
         WHERE cid=? ORDER BY slot DESC,venue LIMIT 24''', (cid,))]
     for row in transitions:
@@ -315,13 +320,11 @@ def diagnostics(db, cid, latest, finished):
             entry['count'] += 1
             entry['at'] = max(entry['at'], row['at'])
     reasons = sorted(rejected.values(), key=lambda x: (-x['count'], x['venue'], x['reason']))
-    fragments = db.execute('SELECT count(*) FROM fragments WHERE cid=?', (cid,)).fetchone()[0]
-    active = db.execute('SELECT first,last,bps FROM fragments WHERE cid=? AND slot=?', (cid, latest)).fetchone()
     return dict(transitions=transitions, reopenings=recoveries, rejections=reasons,
-                fragmentation=dict(count=fragments, current=dict(active) if active else None))
+                fragmentation=fragmentation.report(raw, db, cid, latest, finished, GAP_THRESHOLD, STEP))
 
 
-def review_slot(db, slot, checks, samples, quotes, now, observed, fragments):
+def review_slot(db, slot, checks, samples, quotes, now, observed, fragments, price_only):
     """One transaction for evidence, baselines, streaks and performance. No partial review on timeout."""
     db.execute('BEGIN IMMEDIATE')
     try:
@@ -337,6 +340,11 @@ def review_slot(db, slot, checks, samples, quotes, now, observed, fragments):
                 gap = fragments[cid]
                 db.execute('INSERT INTO fragments VALUES (?,?,?,?,?)',
                            (cid, slot, gap['from'], gap['to'], gap['bps']))
+            if verdict == 'price_only':
+                gap = price_only[cid]
+                db.execute('INSERT INTO price_only VALUES (?,?,?,?,?)',
+                           (cid, slot, gap['from'], gap['to'], gap['bps']))
+                settle(db, cid, gap, slot, now)
             if verdict == 'verified':
                 settle(db, cid, samples[cid], slot, now)
         record(db, slot, samples, quotes, now)
@@ -375,7 +383,7 @@ def publish(db, directory, start, now, *, review):
     end = start+WEEK
     slots = db.execute('SELECT count(at) FROM ticks').fetchone()[0]
     latest = db.execute('SELECT max(slot) FROM ticks WHERE at IS NOT NULL').fetchone()[0]
-    report = dict(version=3, start=start, end=end, at=min(now, end), finished=now >= end,
+    report = dict(version=4, start=start, end=end, at=min(now, end), finished=now >= end,
                   slots=slots, expected=min(WEEK//STEP, 1+(now-start)//STEP),
                   cooldown=[dict(r) for conn in (db, review) for r in
                             conn.execute('SELECT * FROM cooldown WHERE until_at>?', (now,))], series=[])
@@ -401,7 +409,7 @@ def publish(db, directory, start, now, *, review):
             if all('market' in info for info in detail.values()):
                 quality.update(verdict=current['verdict'], at=current['at'], venues=detail)
         report['series'].append(dict(key=key, count=count, history=history, checked=checked, verified_count=n, verified=verified,
-                                     **diagnostics(review, key, latest, now >= end),
+                                     **diagnostics(db, review, key, latest, now >= end),
                                      quality=quality, incidents=incident_history(review, key, now, end),
                                      results={str(h): outcomes(review, key, h, now, end) for h in (1, 24)}))
     tmp = directory/'report.tmp'

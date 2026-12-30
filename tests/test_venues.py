@@ -277,7 +277,7 @@ class ReviewTests(unittest.TestCase):
         self.put(3)
         out = stats.publish(self.db, self.root, NOW, NOW+stats.WEEK, review=self.audit)
         self.assertEqual([r['status'] for r in out['series'][4]['reopenings']], ['censored', 'interrupted'])
-        self.assertEqual(out['version'], 3)
+        self.assertEqual(out['version'], 4)
 
     def test_rejection_causes_exclude_absence_and_cover_previous_checks(self):
         d = feed()
@@ -324,37 +324,193 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(s['fragmentation']['count'], 1)
         self.assertFalse(s['verified'])
 
+    def restricted(self, slot, price='100.20', *, halted=False):
+        d = feed(NOW+slot*300, price)
+        d['/api/v2/currencies/'][0]['withdrawal'] = 'Disabled'
+        d['/products'][0]['trading_disabled'] = halted
+        return self.put(slot, d, price=price)
+
+    def test_prices_converge_during_transfer_lock_without_polluting_baseline(self):
+        self.restricted(0, halted=True)
+        s = self.restricted(1)
+        self.assertEqual(s['fragmentation']['clocks']['trading'][0],
+                         dict(venue='Coinbase', basis='observed', start=NOW, end=NOW+296,
+                              seconds=296, status='measured'))
+        self.assertEqual(self.restricted(2, '100.09')['quality']['verdict'], 'price_only')
+        s = self.restricted(3, '100.01')
+        f = s['fragmentation']
+        self.assertIsNone(f['current'])
+        self.assertEqual(f['clocks']['convergence'][0]['seconds'], 600)
+        self.assertEqual(f['clocks']['transfers'][0]['status'], 'pending')
+        self.assertEqual(s['reopenings'][0]['seconds'], 600)
+        self.assertEqual((s['count'], s['checked'], s['verified_count'], f['count']), (4, 4, 0, 1))
+        self.assertEqual(self.audit.execute('SELECT count(*) FROM price_only').fetchone()[0], 2)
+        text = slinky_report.summary(json.loads((self.root/'report.json').read_text()))
+        for part in ('Orbit Fragmentation', 'Coinbase sur Bitstamp', 'Convergence · paire',
+                     '0 h 10 min 00 s', 'Transferts · Bitstamp', 'en attente'):
+            self.assertIn(part, text)
+        self.assertIsNone(self.put(4, {})['fragmentation']['clocks']['transfers'][0]['end'])
+        s = self.put(5)
+        self.assertEqual(s['fragmentation']['clocks']['transfers'][0]['seconds'], 1500)
+        self.assertEqual(s['verified'][0]['baseline'], 0)
+        self.assertEqual(s['verified_count'], 1)
+        self.assertEqual(s['results']['1']['all']['episodes'], 0)
+
+    def test_transfers_can_return_first_and_a_halt_interrupts_convergence(self):
+        self.restricted(0)
+        d = feed(NOW+300)
+        d['/api/v2/markets/'][0]['trading'] = 'Disabled'
+        clocks = self.put(1, d)['fragmentation']['clocks']
+        self.assertEqual(clocks['trading'][0]['status'], 'pending')
+        self.assertEqual(clocks['transfers'][0]['seconds'], 300)
+        self.assertEqual(clocks['convergence'][0]['status'], 'interrupted')
+        self.assertIsNone(clocks['convergence'][0]['seconds'])
+        self.assertFalse(self.put(2, with_sample=False)['reopenings'])
+        s = self.restricted(3)
+        self.assertEqual(s['fragmentation']['clocks']['trading'][0]['seconds'], 599)
+        out = stats.publish(self.db, self.root, NOW, NOW+stats.WEEK, review=self.audit)
+        clocks = out['series'][4]['fragmentation']['clocks']
+        self.assertEqual([x['status'] for x in clocks['convergence']], ['censored', 'interrupted'])
+        self.assertEqual([x['status'] for x in clocks['transfers']], ['censored', 'measured'])
+
+    def test_threshold_gaps_stale_and_non_matching_order_modes_reset_price_test(self):
+        self.restricted(0, '100.10')
+        self.restricted(1, '100.09')
+        self.restricted(3, '100.02')
+        self.restricted(4, '100.10')
+        self.restricted(5, '100.01')
+        for slot, issue in enumerate(('post_only', 'cancel_only', 'auction_mode', 'stale'), 6):
+            at = NOW+slot*300
+            d = feed(at, '100.01')
+            d['/api/v2/currencies/'][0]['withdrawal'] = 'Disabled'
+            if issue == 'stale':
+                d['Coinbase'][0]['time'] = iso(at-400)
+            else:
+                d['/products'][0][issue] = True
+            self.assertEqual(self.put(slot, d, price='100.01')['quality']['verdict'], 'blocked')
+        f = self.restricted(10, '100.09')['fragmentation']
+        self.assertEqual((f['count'], f['clocks']['convergence'][0]['status']), (2, 'pending'))
+        f = self.put(11, price='100.09')['fragmentation']
+        self.assertEqual(f['clocks']['convergence'][0]['seconds'], 3300)
+        self.assertEqual(f['clocks']['transfers'][0]['seconds'], 3300)
+
+    def test_summary_reads_full_raw_direction_across_reversals_and_preserves_history(self):
+        self.restricted(0, '100.75')
+        for i in range(1, 25):
+            self.restricted(i, '100.25')
+        s = self.restricted(25, '99.65')
+        f = s['fragmentation']
+        self.assertEqual((len(s['history']), f['count']), (24, 26))
+        self.assertEqual(f['summary'], dict(at=NOW+7500, high='Bitstamp', low='Coinbase',
+                                             high_counts={'Coinbase':25, 'Bitstamp':1},
+                                             maximum=75, median=25, bps=s['history'][0]['bps']))
+        self.assertEqual(len(f['clocks']['convergence']), 1)
+        self.assertEqual(f['clocks']['convergence'][0]['start'], NOW)
+        with self.audit:
+            self.audit.execute('UPDATE fragments SET bps=12 WHERE slot=0')
+        s = stats.publish(self.db, self.root, NOW, NOW+7500, review=self.audit)['series'][4]
+        self.assertIsNone(s['fragmentation']['summary'])
+        self.assertEqual(self.db.execute('SELECT bps FROM gaps WHERE slot=0').fetchone()[0], 75)
+
+    def test_existing_v3_fragments_survive_reopening_the_review_database(self):
+        self.restricted(0)
+        self.restricted(1, '100.22')
+        # v3 had market states and fragment rows, but no price_only or funding field.
+        with self.audit:
+            self.audit.execute('DROP TABLE price_only')
+            for row in self.audit.execute('SELECT slot,detail FROM checks WHERE cid=?', (CID,)).fetchall():
+                info = json.loads(row['detail'])
+                for venue in info.values():
+                    venue.pop('funding')
+                self.audit.execute('UPDATE checks SET detail=? WHERE slot=? AND cid=?',
+                                   (json.dumps(info), row['slot'], CID))
+        self.audit.close()
+        raw = (self.root/'study.sqlite').read_bytes()
+        self.audit = stats.open_review(self.root/'review.sqlite', NOW)
+        self.addCleanup(self.audit.close)
+        report = stats.publish(self.db, self.root, NOW, NOW+305, review=self.audit)
+        self.assertEqual(raw, (self.root/'study.sqlite').read_bytes())
+        f = report['series'][4]['fragmentation']
+        self.assertEqual(f['summary']['median'], 21)
+        self.assertEqual(f['summary']['high_counts']['Coinbase'], 2)
+        self.assertEqual(f['clocks']['transfers'][0]['start'], NOW)
+        self.assertEqual(self.put(2)['fragmentation']['clocks']['transfers'][0]['seconds'], 600)
+        self.assertEqual(slinky_report.percent(12.34565), '0.1234565%')
+
+    def test_dated_notices_are_not_observed_downtime_or_inferred_transfer_recovery(self):
+        d = feed()
+        alert = notice('TAO trading suspended and transfers disabled', '')
+        alert['status'] = 'monitoring'
+        alert['incident_updates'] = [
+            dict(created_at=iso(NOW-250), body='Trading halted. Deposits and withdrawals disabled.'),
+            dict(created_at=iso(NOW-100), body='Trading resumed.'),
+            dict(created_at=iso(NOW-50), body='Deposits re-enabled.')]
+        d['CoinbaseStatus']['incidents'] = [alert]
+        s = self.put(0, d)
+        clocks = s['fragmentation']['clocks']
+        self.assertEqual(clocks['trading'], [dict(start=NOW-250, end=NOW-100, seconds=150,
+                         basis='announced', venue='Coinbase', status='measured')])
+        self.assertEqual(s['reopenings'][0]['detected'], NOW)
+        self.assertEqual(clocks['transfers'][0]['status'], 'pending')
+        self.assertIsNone(self.put(1)['fragmentation']['clocks']['transfers'][0]['end'])
+        alert['incident_updates'].append(dict(created_at=iso(NOW+550), body='Sends and receives restored.'))
+        d = feed(NOW+600)
+        d['CoinbaseStatus']['incidents'] = [alert]
+        s = self.put(2, d)
+        self.assertEqual(s['quality']['verdict'], 'price_only')
+        self.assertEqual(s['fragmentation']['clocks']['transfers'], [dict(start=NOW, end=NOW+600,
+                         seconds=600, basis='observed', venue='Coinbase', status='measured')])
+        self.assertEqual(s['fragmentation']['count'], 1)
+        self.assertEqual(s['fragmentation']['clocks']['convergence'][0]['status'], 'pending')
+
+    def test_only_the_same_notice_can_close_a_coinbase_transfer_restriction(self):
+        def incident(slot, ref, end):
+            d = feed(NOW+slot*300)
+            alert = notice('TAO deposits suspended', '')
+            alert['id'] = ref
+            alert['incident_updates'] = [dict(created_at=iso(NOW-250), body='TAO deposits suspended.')]
+            if end:
+                alert['incident_updates'].append(dict(created_at=iso(end), body='TAO transfers resumed.'))
+            d['CoinbaseStatus']['incidents'] = [alert]
+            return self.put(slot, d)['fragmentation']['clocks']['transfers'][0]
+
+        self.assertEqual(incident(0, 'incident1234', None)['status'], 'pending')
+        self.assertEqual(incident(1, 'incident1235', NOW+150)['status'], 'pending')
+        self.assertEqual(incident(2, 'incident1234', NOW-100)['status'], 'pending')
+        self.assertEqual(incident(3, 'incident1234', NOW+850)['seconds'], 900)
+
 
 class UpgradeTests(unittest.TestCase):
     def test_checked_upgrade_and_rollback(self):
         deadline = dt.datetime.fromtimestamp(NOW+stats.WEEK, dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
         status = f'Private study slots=25 comparisons=40 seen CEX/CEX=5/5 CEX/DEX=2/2 ends={deadline}'
-        for mode in ('ok', 'changed', 'failure', 'reduced', 'deadline', 'repeated', 'v2', 'lost_verified'):
+        for mode in ('ok', 'changed', 'failure', 'reduced', 'deadline', 'repeated', 'v2', 'v3', 'lost_verified'):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp).resolve()
-                from_v2 = mode in ('v2', 'lost_verified')
-                files = {root/'orbit_slinky.py': b'v3\n', root/'orbit_venues.py': b'new\n', root/deploy.UNIT:b'v1\n'}
+                prior = '2' if mode == 'v2' else '3' if mode in ('v3','lost_verified') else None
+                files = {root/'orbit_slinky.py': b'v4\n', root/'orbit_venues.py': b'new\n',
+                         root/'orbit_fragmentation.py': b'module\n', root/deploy.UNIT:b'v1\n'}
                 for path, data in files.items():
                     if mode == 'repeated':
                         path.write_bytes(data)
-                    elif from_v2 or path.name != 'orbit_venues.py':
+                    elif path.name != 'orbit_fragmentation.py' and (prior or path.name != 'orbit_venues.py'):
                         path.write_bytes(b'changed' if mode=='changed' else b'v1\n')
                 (root/'slinky').write_bytes(b'trusted')
                 state = {'ActiveState':'active','UnitFileState':'enabled','StatusText':status}
                 if mode == 'repeated':
-                    state['StatusText'] += ' v3 verified=1'
-                if from_v2:
-                    state['StatusText'] += ' v2 verified=1'
+                    state['StatusText'] += ' v4 verified=1'
+                if prior:
+                    state['StatusText'] += f' v{prior} verified=1'
                 def systemctl(action, unit):
                     if action == 'start':
                         if (root/'orbit_slinky.py').read_bytes() == b'v1\n':
-                            state['StatusText'] = status+(' v2 verified=1' if from_v2 else '')
+                            state['StatusText'] = status+(f' v{prior} verified=1' if prior else '')
                         elif mode == 'failure':
                             raise ValueError('startup')
                         else:
-                            state['StatusText'] = status+' v3 verified=1'
+                            state['StatusText'] = status+' v4 verified=1'
                             if mode == 'lost_verified':
-                                state['StatusText'] = status+' v3 verified=0'
+                                state['StatusText'] = status+' v4 verified=0'
                             if mode == 'reduced':
                                 state['StatusText'] = state['StatusText'].replace('=40 ', '=0 ')
                             if mode == 'deadline':
@@ -366,14 +522,15 @@ class UpgradeTests(unittest.TestCase):
                         patch.object(deploy.time,'time',return_value=NOW+100), \
                         patch.object(deploy,'property_value',side_effect=lambda u,k:state[k]), \
                         patch.object(deploy,'systemctl',side_effect=systemctl) as ctl:
-                    if mode in ('ok', 'repeated', 'v2'):
+                    if mode in ('ok', 'repeated', 'v2', 'v3'):
                         deploy.upgrade(files)
-                        self.assertEqual((root/'orbit_slinky.py').read_bytes(), b'v3\n')
+                        self.assertEqual((root/'orbit_slinky.py').read_bytes(), b'v4\n')
                         self.assertEqual(ctl.call_count, 0 if mode == 'repeated' else 2)
                     else:
                         with self.assertRaises(ValueError):
                             deploy.upgrade(files)
-                        self.assertEqual((root/'orbit_venues.py').exists(), from_v2)
+                        self.assertEqual((root/'orbit_venues.py').exists(), bool(prior))
+                        self.assertFalse((root/'orbit_fragmentation.py').exists())
                         if mode != 'changed':
                             self.assertEqual((root/'orbit_slinky.py').read_bytes(), b'v1\n')
                         else:

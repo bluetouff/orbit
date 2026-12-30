@@ -21,6 +21,7 @@
     verified:['Vérifié','Verified'],unverified:['Non vérifié','Unverified'],blocked:['Écart exclu','Excluded'],
     missing:['Sans relevé','No sample'],unaligned:['Transactions décalées','Trades too far apart'],reused:['Transaction déjà comptée','Reused trade'],
     operational:['Marché ouvert','Market open'],fragmented:['Fragmentation sous restriction','Fragmentation under restrictions'],
+    price_only:['Prix comparables sous surveillance','Comparable prices under review'],
     expired:['Transactions expirées','Expired trades'],interrupted:['Nouvelle suspension','Halted again'],
     limit_only:['Ordres limites uniquement','Limit orders only'],cancel_only:['Annulations uniquement','Cancellations only'],
     post_only:['Ordres passifs uniquement','Post only'],auction_mode:['Enchères','Auction mode'],
@@ -37,13 +38,35 @@
   };
   const msg=k=>tr(...labels[k]);
   const venues=['Coinbase','Bitstamp'];
-  const codes=['verified','unverified','blocked','missing','unaligned','reused','expired','fragmented'];
+  const codes=['verified','unverified','blocked','missing','unaligned','reused','expired','fragmented','price_only'];
   const flags=['monitoring','incident','unknown','stale','unmatched','restricted','halted','transfers','deposit','withdrawal'];
   const validRef=x=>typeof x==='string'&&/^[a-z0-9]{12}$/.test(x);
   const markets=['operational','restricted','halted','unknown'];
   const modes=['limit_only','post_only','cancel_only','auction_mode'];
   const evidence=['not_checked','latest','matched','invalid','unavailable','empty','no_price','later_only','outside_window'];
   const restrictions=['restricted','transfers','deposit','withdrawal'];
+  const measures=['trading','convergence','transfers'];
+  function validFragmentation(s,r){
+    const {count,summary:m,clocks}=s.fragmentation;
+    if(!int(count)||count>s.checked-s.verified_count||(!count&&m!==null))return false;
+    if(m!==null){
+      const {high,low,high_counts:n}=m;
+      if(!venues.includes(high)||!venues.includes(low)||high===low||!int(m.at)||m.at<r.start||m.at>r.at||
+         ![n[high],n[low]].every(int)||!n[high]||n[high]+n[low]!==count||
+         ![m.bps,m.median,m.maximum].every(x=>Number.isFinite(x)&&x>=10&&x<=10000&&x<=m.maximum))return false;
+      const last=s.history.find(x=>x.verdict==='fragmented');
+      if(last&&['at','high','low','bps'].some(k=>last[k]!==m[k]))return false;
+    }
+    return measures.every(key=>{
+      const rows=clocks[key],pair=key==='convergence';
+      return Array.isArray(rows)&&rows.length<=12&&(!pair||rows.length<=count)&&rows.every(x=>{
+        if((pair?x.venue!=='pair':!venues.includes(x.venue))||!int(x.start)||!x.start||x.start>r.at||
+           !(x.basis==='observed'?x.start>=r.start:x.basis==='announced'&&!pair&&x.status==='measured'))return false;
+        if(x.status==='measured')return int(x.end)&&x.start<x.end&&x.end<=r.at&&x.seconds===x.end-x.start;
+        return x.end===null&&x.seconds===null&&(x.status===(r.finished?'censored':'pending')||pair&&x.status==='interrupted');
+      });
+    });
+  }
   function validStudy(s,r){
     const stamp=x=>int(x)&&x>=r.start&&x<=r.at,venue=x=>venues.includes(x.venue);
     if(!Array.isArray(s.transitions)||s.transitions.length>24||!s.transitions.every(t=>
@@ -59,7 +82,7 @@
         x.seconds===null&&x.normalized===null&&(x.status==='interrupted'?stamp(x.interrupted)&&x.interrupted>x.detected:
           x.interrupted===null&&x.status===(r.finished?'censored':'pending')))))return false;
     const q=s.quality,f=s.fragmentation.current;
-    if(!int(s.fragmentation.count)||s.fragmentation.count>s.checked-s.verified_count)return false;
+    if(!validFragmentation(s,r))return false;
     if(q.verdict!=='fragmented')return f===null;
     const a=q.venues.Coinbase.matched,b=q.venues.Bitstamp.matched;
     const causes=venues.flatMap(v=>q.venues[v].flags);
@@ -85,15 +108,21 @@
            i.flags.every(f=>v.flags.includes(f))))return false;
       if(!markets.includes(v.market)||(v.mode!==null&&!modes.includes(v.mode))||!evidence.includes(v.evidence))return false;
       if(q.verdict==='verified'&&(v.flags.length||v.market!=='operational'||v.mode))return false;
-      if(['verified','fragmented'].includes(q.verdict)&&(!v.matched||v.evidence!=='matched'||
+      if(['verified','fragmented','price_only'].includes(q.verdict)&&(!v.matched||v.evidence!=='matched'||
+         (v.mode!==null&&v.mode!=='limit_only')||
          !['operational','restricted'].includes(v.market)||v.last<v.matched||v.last>q.at||q.at-v.matched>300))return false;
     }
     const a=q.venues.Coinbase.matched,b=q.venues.Bitstamp.matched,row=s.verified[0];
+    if(q.verdict==='price_only'){
+      const causes=venues.flatMap(v=>q.venues[v].flags);
+      return s.history[0]?.verdict==='price_only'&&Math.abs(a-b)<=60&&causes.length>0&&
+        causes.every(x=>x==='monitoring'||(restrictions.includes(x)&&s.history[0].bps<10));
+    }
     return q.verdict!=='verified'||(row?.at===q.at&&row.first===Math.min(a,b)&&row.last===Math.max(a,b)&&
       s.history[0]?.verdict==='verified'&&s.history[0].bps===row.bps);
   }
   function validate(r){
-    if(r?.version!==3||!int(r.start)||!int(r.at)||r.at>Math.floor(Date.now()/1000)||r.end!==r.start+604800||
+    if(r?.version!==4||!int(r.start)||!int(r.at)||r.at>Math.floor(Date.now()/1000)||r.end!==r.start+604800||
         r.start>r.at||r.at>r.end||r.finished!==(r.at===r.end)||!int(r.slots)||!int(r.expected)||
         r.slots>r.expected||r.expected>2016||!Array.isArray(r.series)||r.series.length!==7||
         new Set(r.series.map(s=>s.key)).size!==7)return false;
@@ -170,24 +199,61 @@
     }
   }
 
-  function breakdown(section,s){
-    const f=s.fragmentation,latest=s.reopenings[0];
+  const elapsed=seconds=>Math.floor(seconds/3600)+' h '+Math.floor(seconds/60)%60+' min '+seconds%60+' s';
+  function fragmentation(section,s){
+    const f=s.fragmentation,m=f.summary;
+    if(!f.count&&!s.reopenings.length&&!measures.some(k=>f.clocks[k].length))return;
+    const card=node('div'),format=new Intl.NumberFormat(locale(),{minimumFractionDigits:4,maximumFractionDigits:7});
+    const pct=x=>format.format(x/100)+'%';
+    card.className='private-fragmentation';
+    card.append(node('h4','Orbit Fragmentation'));
     if(f.current){
       const signal=node('strong',tr('≠ Fragmentation sous restriction','≠ Fragmentation under restrictions')+
         ' · '+decimal(f.current.bps)+tr(' pb',' bp'));
-      signal.className='private-fragment';section.append(signal);
+      signal.className='private-fragment';card.append(signal);
     }
-    if(f.count)section.append(node('p',f.count+tr(' écarts sous restriction, hors statistiques ordinaires.',
-      ' gaps under restrictions, excluded from ordinary statistics.')));
-    const duration=x=>x.seconds===null?msg(x.status):tr('Normalisation en ','Normalized in ')+
-      Math.floor(x.seconds/60)+' min '+x.seconds%60+' s';
+    if(m){
+      card.append(node('p',tr('Dernière prime relevée','Last observed premium')+' · '+time(m.at)),
+        node('b',m.high+' +'+pct(m.bps)+tr(' sur ',' over ')+m.low),
+        node('p','Max '+pct(m.maximum)+tr(' · Médiane ',' · Median ')+pct(m.median)),
+        node('p',m.high+tr(' au-dessus ',' higher ')+m.high_counts[m.high]+'/'+f.count));
+    }
+    if(f.count)card.append(node('p',f.count+tr(' écarts ≥ 10 pb sous restriction, hors statistiques ordinaires.',
+      ' gaps ≥ 10 bp under restrictions, excluded from ordinary statistics.')));
+    const titles={trading:tr('Reprise des échanges','Trading resumption'),
+      convergence:tr('Convergence des prix','Price convergence'),transfers:tr('Retour des transferts','Transfer recovery')};
+    for(const key of measures){
+      const rows=f.clocks[key],group=node('div'),seen=new Set(),past=node('details');
+      group.append(node('b',titles[key]));
+      if(!rows.length)group.append(node('p',tr('Durée non mesurée','Duration unavailable')));
+      past.append(node('summary',tr('Épisodes précédents','Earlier episodes')));
+      for(const row of rows){
+        const p=node('p'),source=row.basis==='announced'?tr('Annonce','Announcement'):tr('Observation','Observation');
+        const value=row.seconds===null?msg(row.status):elapsed(row.seconds);
+        p.append(node('b',(key==='convergence'?'':row.venue+' · ')+value),node('br'),
+          source+' · '+time(row.start)+(row.end?' → '+time(row.end):''));
+        (seen.has(row.venue)?past:group).append(p);
+        seen.add(row.venue);
+      }
+      if(rows.length>seen.size)group.append(past);
+      card.append(group);
+    }
+    card.append(node('p',tr('Convergence depuis le premier écart sous restriction jusqu’à deux cycles consécutifs sous 0,10 %. Les transferts peuvent rester suspendus.',
+      'Convergence runs from the first restricted gap to two consecutive readings below 0.10%. Transfers may still be suspended.')));
+    section.append(card);
+  }
+
+  function breakdown(section,s){
+    fragmentation(section,s);
+    const latest=s.reopenings[0];
+    const duration=x=>x.seconds===null?msg(x.status):tr('Seuil atteint après ','Threshold reached after ')+elapsed(x.seconds);
     if(latest)section.append(node('p',tr('Reprise confirmée sur ','Trading resumed on ')+latest.venue+
-      ' · '+time(latest.detected)+' · '+duration(latest)));
+      ' · '+time(latest.detected)));
     if(s.transitions.length||s.reopenings.length){
       const log=node('details');
       log.append(node('summary',tr('États et reprises','States and reopenings')),
-        node('p',tr('Retour à la normale après deux cycles vérifiés consécutifs sous 10 pb, après la reprise constatée.',
-          'Normalization requires two consecutive verified readings below 10 bp after the observed reopening.')));
+        node('p',tr('Délai depuis la reprise constatée jusqu’à deux cycles comparables consécutifs sous 10 pb.',
+          'Time from observed reopening to two consecutive comparable readings below 10 bp.')));
       for(const x of s.reopenings){
         const p=node('p',x.venue+' · '+time(x.detected)+' · '+duration(x));
         if(x.announced)p.append(node('br'),tr('Annonce de reprise ','Reopening announced ')+time(x.announced));
@@ -240,7 +306,7 @@
       }
       if(issue.announced)p.append(node('br'),tr('Annonce ','Announced ')+time(issue.announced));
       p.append(node('br'),tr('Vu ','Seen ')+time(issue.seen)+' → '+time(issue.last_seen));
-      if(issue.cleared)p.append(node('br'),tr('Fin constatée ','Clear at ')+time(issue.cleared));
+      if(issue.cleared)p.append(node('br'),tr('Alerte absente le ','Alert absent at ')+time(issue.cleared));
       for(const h of ['1','24']){
         const m=issue[h];
         const text=m.status==='measured'?decimal(m.usd)+'% USD'+(m.vs_btc===null?'':' · '+decimal(m.vs_btc)+'% vs BTC'):

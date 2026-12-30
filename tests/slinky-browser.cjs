@@ -18,9 +18,10 @@ function report(at){
       Bitstamp:{market:'operational',mode:null,evidence:'matched',last:at-3,matched:at-3,flags:[],notices:[]}};
     const quality=history.length?{verdict:'verified',at,venues}:{verdict:'unverified',at:null,venues:{}};
     return {key,count:history.length,history,checked:history.length,verified:history,verified_count:history.length,
-      fragmentation:{count:0,current:null},transitions:[],reopenings:[],rejections:[],incidents:[],quality,results:{1:horizon,24:horizon}};
+      fragmentation:{count:0,current:null,summary:null,clocks:{trading:[],convergence:[],transfers:[]}},
+      transitions:[],reopenings:[],rejections:[],incidents:[],quality,results:{1:horizon,24:horizon}};
   });
-  return {version:3,start:at-7200,end:at-7200+604800,at,finished:false,slots:25,expected:25,series};
+  return {version:4,start:at-7200,end:at-7200+604800,at,finished:false,slots:25,expected:25,series};
 }
 
 async function main(){
@@ -96,15 +97,49 @@ async function main(){
     item.rejections=[{at:now,venue:'Coinbase',reason:'limit_only',count:1}];
     item.reopenings=[{venue:'Coinbase',announced:now-1250,trade:now-1205,detected:now-1200,normalized:now-300,
       seconds:900,status:'normalized',interrupted:null}];
-    item.fragmentation={count:1,current:{first:now-3,last:now-1,bps:20}};
+    const pending={basis:'observed',status:'pending',end:null,seconds:null};
+    item.fragmentation={count:1,current:{first:now-3,last:now-1,bps:20},
+      summary:{at:now,high:'Coinbase',low:'Bitstamp',high_counts:{Coinbase:1,Bitstamp:0},maximum:20,median:20,bps:20},
+      clocks:{trading:[{venue:'Coinbase',basis:'announced',start:now-8450,end:now-1250,seconds:7200,status:'measured'}],
+        transfers:[{...pending,venue:'Bitstamp',start:now-1000}],convergence:[{...pending,venue:'pair',start:now}]}};
     await load(split);
     await coin.locator('.private-split').waitFor({state:'attached'});
     assert.equal(await ring.count(),0);
-    assert.match(await page.locator('#privateReport').innerText(),/Normalisation en 15 min/);
+    const card=page.locator('#privateReport .private-fragmentation');
+    const details=await card.innerText();
+    for(const text of ['Orbit Fragmentation','Coinbase +0,2000% sur Bitstamp','Médiane 0,2000%',
+      'Coinbase au-dessus 1/1','Reprise des échanges','2 h 0 min 0 s','Convergence des prix',
+      'Retour des transferts','Bitstamp · En attente'])assert.ok(details.includes(text),text);
     await page.getByText('Relevés exclus · 1',{exact:true}).click();
     assert.match(await page.locator('#privateReport').innerText(),/Ordres limites uniquement/);
     await page.setViewportSize({width:320,height:680});
     assert.ok(await page.locator('#privateReport').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await page.keyboard.press('Escape');
+    await coin.focus();await page.keyboard.press('Enter');
+    await page.locator('#privateAsset .private-fragmentation').waitFor();
+    assert.ok(await page.locator('#privateAsset').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await page.keyboard.press('Escape');
+    await page.locator('#privateStudy').click();
+    const recovered=structuredClone(split),s=recovered.series[1];
+    s.quality.verdict='price_only';s.fragmentation.current=null;
+    s.history.unshift({...s.history[0],verdict:'price_only',bps:4},
+      {...s.history[0],verdict:'price_only',bps:9,at:now-300});
+    s.history[2].at=now-600;s.fragmentation.summary.at=now-600;
+    s.fragmentation.clocks.convergence[0]={venue:'pair',basis:'observed',status:'measured',start:now-600,end:now,seconds:600};
+    s.count=s.checked=3;
+    await load(recovered);
+    await card.waitFor();
+    assert.match(await card.innerText(),/0 h 10 min 0 s/);
+    assert.match(await card.innerText(),/Bitstamp · En attente/);
+    assert.equal(await coin.locator('.private-split').count(),0);
+    assert.equal(await ring.count(),0);
+    for(const mutate of [f=>f.summary.high_counts.Bitstamp++,f=>f.clocks.trading[0].seconds++,
+        f=>f.clocks.convergence[0].end=now+1,f=>f.summary.high='<br>']){
+      const invalid=structuredClone(split);
+      mutate(invalid.series[1].fragmentation);
+      await load(invalid);
+      await page.getByText(/Rapport invalide|Invalid report/).waitFor();
+    }
     item.quality.venues.Coinbase.flags=['stale'];
     await load(split);
     await page.getByText(/Rapport invalide|Invalid report/).waitFor();

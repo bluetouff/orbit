@@ -756,7 +756,7 @@ before extraction. The only administrator step installs and starts this study.
 )
 ~~~
 
-For a running v1 or v2 pilot only, use the following command at the exact
+For a running v1, v2 or v3 pilot, use the following command at the exact
 new checkout instead of a fresh install.
 
 ~~~sh
@@ -769,8 +769,8 @@ restarts only the private service and checks the deadline, raw counters and exis
 On activation failure it restores the prior modules and starts the old service.
 A repeat at the same revision verifies the installation without restarting.
 No new archive, paid endpoint, additional daemon or public deployment is needed.
-The v3 status preserves the cumulative verified count. A previous v2 verdict
-is never presented as the current v3 control. Allow one cycle before checking
+The v4 status preserves the cumulative verified count. A previous v2 verdict
+is never presented as a current control. Allow one cycle before checking
 current market states. To see the latest private summary and rejection reasons
 without sending data to a server, run the following in the same checkout.
 
@@ -792,7 +792,7 @@ web roots and source control. Read the report with
 run `python3 scripts/preview.py --slinky` on your workstation, open
 [the bubble preview](http://127.0.0.1:8767/web/?view=bubbles) and use
 **Private spreads**. File selection stays in browser memory. The preview
-requires a v3 report. Keep the existing raw study, the review database and
+requires a v4 report. Keep the existing raw study, the review database and
 all reports private. Never publish them in the static site or public export.
 
 The original study retains every accepted raw gap. Historical v1 flags are
@@ -821,10 +821,6 @@ source and incident history, including links to the official notices.
   12 reopenings per asset. An older announcement is kept separately from the
   first confirmed observation. A reopening requires a recent execution after
   an observed halt or explicit reopening notice, with matching allowed.
-- Normalization time starts at detection and ends at the second consecutive
-  unrestricted, verified gap below 10 bp. Both pairs must have traded after
-  detection. Missing slots reset the two-reading test. Another halt interrupts
-  pending measurements. An unfinished measurement is censored at the deadline.
 - The ≠ mark identifies a gap of at least 10 bp observed during a trading or
   transfer restriction. Both executions must still be fresh, aligned, distinct
   from previously counted executions and matched by price. A halt, stale quote,
@@ -833,6 +829,42 @@ source and incident history, including links to the official notices.
   stored separately and never enter ordinary spread statistics.
 - The private upgrade uses the same polling budget and adds no requests or
   dependencies. No data leaves the pilot through the public release path.
+
+### Orbit Fragmentation
+
+The private summary and bubble detail use all matched USD gaps of at least
+10 bp under restriction since v3, including observations outside the 24-row
+preview. The latest premium is dated. Its direction is read from the matching
+raw slot. The maximum and median are unsigned magnitudes. The fraction counts
+how often the latest higher venue was higher. These are sample counts, not time
+spent above the other venue. No missing cycle is interpolated.
+
+Three clocks can finish independently. Each shows up to 12 recent episodes.
+
+- Trading on each venue runs from the first observed halt to the first
+  qualifying fresh trade observed after trading resumes. A reopening detected
+  without a known halt has no observed downtime estimate.
+- Price convergence runs from the first restricted gap of at least 10 bp
+  to the second consecutive matched reading strictly below 10 bp. Missing
+  slots, invalid trades or more than 390 seconds between checks break the
+  two-reading sequence. Another halt interrupts the episode. The reopening
+  log separately shows time to that threshold from a confirmed reopening,
+  requiring both readings after detection.
+- Transfer recovery runs from the first observed restriction until both
+  deposits and withdrawals are explicitly enabled on that venue. Bitstamp
+  requires both wallet flags and a clear transfer check. Coinbase requires
+  a dated restoration of both directions on the corresponding incident.
+  Silence or a missing notice cannot confirm recovery.
+
+Dated service updates with both endpoints can supply a separately labelled
+announced interval. An observation time is never subtracted from an announcement
+time. Observations reflect five-minute sampling and gaps in coverage. Pending
+measurements have no duration and are censored at the original deadline.
+
+The v4 upgrade adds a price_only table to the review database. Matched prices
+under monitoring or restrictions can confirm convergence even when transfers
+remain blocked. They never enter ordinary spread ranks, streaks or outcomes.
+Previously rejected trades are not reclassified. DEX observations remain raw.
 
 - Five USD series compare Coinbase with Bitstamp via short Slinky sessions.
   The times represent provider updates. The private check runs only after

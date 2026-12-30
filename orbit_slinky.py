@@ -223,7 +223,7 @@ def audit(db, review, slot, samples, quotes, end):
     def get(source, path):
         return fetch(review, source, path)
 
-    checks, verified, fragments = {}, {}, {}
+    checks, verified, fragments, price_only = {}, {}, {}, {}
     observed = {row[0] for row in db.execute('SELECT series FROM gaps WHERE slot=?', (slot,))}
     controls = venues.controls(get)
     for cid, sources in controls.items():
@@ -233,9 +233,12 @@ def audit(db, review, slot, samples, quotes, end):
             prev = review.execute("""SELECT max(last) FROM (
                 SELECT (SELECT last FROM gaps WHERE series=? ORDER BY slot DESC LIMIT 1) AS last
                 UNION ALL SELECT (SELECT last FROM fragments WHERE cid=? ORDER BY slot DESC LIMIT 1)
-            )""", (cid, cid)).fetchone()[0]
+                UNION ALL SELECT (SELECT last FROM price_only WHERE cid=? ORDER BY slot DESC LIMIT 1)
+            )""", (cid, cid, cid)).fetchone()[0]
             if prev is not None and match['from'] <= prev:
                 verdict = 'reused'
+            elif verdict == 'price_only':
+                price_only[cid] = match
             elif verdict == 'fragmented':
                 fragments[cid] = match
             elif verdict == 'verified':
@@ -243,12 +246,12 @@ def audit(db, review, slot, samples, quotes, end):
         checks[cid] = verdict, sources
     at = int(time.time())
     if at < end:
-        for group in (verified, fragments):
+        for group in (verified, fragments, price_only):
             for cid in list(group):
                 if group[cid]['from'] < at-spreads.MAX_AGE:
                     del group[cid]
                     checks[cid] = 'expired', controls[cid]
-        stats.review_slot(review, slot, checks, verified, quotes, at, observed, fragments)
+        stats.review_slot(review, slot, checks, verified, quotes, at, observed, fragments, price_only)
 
 
 def dex(db, slot):
@@ -302,9 +305,9 @@ def status_line(report):
     deadline = dt.datetime.fromtimestamp(report['end'], dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     line = (f"Private study slots={report['slots']} comparisons={total} "
             f"seen CEX/CEX={cex}/5 CEX/DEX={len(seen)-cex}/2 ends={deadline}")
-    if report.get('version') == 3:
+    if report.get('version') == 4:
         checked = sum(row['verified_count'] for row in report['series'])
-        line += f" v3 verified={checked}"
+        line += f" v4 verified={checked}"
     return line
 
 

@@ -19,7 +19,7 @@ LIMITS = {'restricted', 'transfers', 'deposit', 'withdrawal'}
 MODES = ('cancel_only', 'auction_mode', 'post_only', 'limit_only')
 
 
-def notice_state(name, updates, start, now):
+def notice_state(name, updates, start, now, windows=None):
     """Apply dated clauses per service. The title is only the initial condition."""
     if not 1 <= len(updates) <= 100:
         raise ValueError
@@ -32,6 +32,8 @@ def notice_state(name, updates, start, now):
         entries.append((stamp, body))
     # Prefer an explicit restriction over a conflicting same-second reopening.
     state = {}
+    if windows is None:
+        windows = {}
     resumed = None
     for stamp, text in [(start-1, name), *sorted(entries)]:
         for clause in re.split(r'[.;\n,]|\b(?:but|while|however)\b', text, flags=re.I):
@@ -54,6 +56,21 @@ def notice_state(name, updates, start, now):
                 previous, prior = state.get(service, (None, None))
                 if prior == stamp and previous and (not value or previous == 'halted'):
                     continue
+                # An incident headline is a fallback. Only explicit, dated updates
+                # establish the endpoints of an announced outage.
+                if stamp >= start and value in ('halted', 'transfers'):
+                    if service not in windows or windows[service][1] is not None:
+                        windows[service] = [stamp, None]
+                if service == 'transfers' and not value:
+                    both = (re.search(r'\btransfers?\b', clause, re.I) or
+                            (re.search(r'\b(?:receives?|deposits?)\b', clause, re.I) and
+                             re.search(r'\b(?:sends?|withdrawals?)\b', clause, re.I)))
+                    if not both:
+                        continue
+                if stamp >= start and restored and not value and service in windows:
+                    interval = windows[service]
+                    if stamp > interval[0] and interval[1] is None:
+                        interval[1] = stamp
                 if service == 'trading':
                     if value == 'halted':
                         resumed = None
@@ -82,7 +99,8 @@ def notices(data, venue, now):
             components = ' '.join(c['name'] for c in item.get('components', []))
             if len(name)+len(components) > 16000:
                 return None
-            flags, resumed = notice_state(name, updates, start, now)
+            windows = {}
+            flags, resumed = notice_state(name, updates, start, now, windows)
             if resumed and flags == ['incident'] and item['status'] == 'monitoring':
                 flags = ['monitoring']
             text = ' '.join([name, components, *(u['body'] for u in updates)])
@@ -96,7 +114,7 @@ def notices(data, venue, now):
                 continue
             scope = list(ASSETS)
         for cid in scope:
-            result[cid].append(dict(ref=ref, start=start, flags=flags, resumed=resumed))
+            result[cid].append(dict(ref=ref, start=start, flags=flags, resumed=resumed, windows=windows))
     return result
 
 
@@ -123,6 +141,7 @@ def controls(get):
             alerts = pages[v][cid] if pages[v] is not None else []
             flags = {flag for notice in alerts for flag in notice['flags']}
             mode = None
+            funding = 'unknown'
             if pages[v] is None:
                 flags.add('unknown')
             if v == 'Coinbase':
@@ -147,9 +166,17 @@ def controls(get):
                         flags.add(k)
                     elif wallet.get(k) != 'Enabled':
                         flags.add('unknown')
+            if flags & {'deposit', 'withdrawal', 'transfers'}:
+                funding = 'restricted'
+            elif pages[v] is not None:
+                if (v == 'Bitstamp' and 'incident' not in flags and
+                        all(wallet.get(k) == 'Enabled' for k in ('deposit', 'withdrawal'))):
+                    funding = 'enabled'
+                if v == 'Coinbase' and any(i['windows'].get('transfers', [None, None])[1] for i in alerts):
+                    funding = 'enabled'
             market = ('halted' if 'halted' in flags else 'unknown' if flags & {'unknown', 'incident'}
                       else 'restricted' if 'restricted' in flags else 'operational')
-            sources[v] = dict(market=market, mode=mode, flags=sorted(flags), notices=alerts,
+            sources[v] = dict(market=market, mode=mode, funding=funding, flags=sorted(flags), notices=alerts,
                               last=None, matched=None, evidence='not_checked')
         result[cid] = sources
     return result
@@ -218,7 +245,8 @@ def check(cid, sample, sources, get):
                 info['evidence'] = 'matched'
     now = int(time.time())
     flags = {flag for x in sources.values() for flag in x['flags']}
-    if flags - LIMITS - {'monitoring'} or flags == {'monitoring'}:
+    if (flags - LIMITS - {'monitoring'} or
+            any(x.get('mode') in ('auction_mode', 'post_only', 'cancel_only') for x in sources.values())):
         return 'blocked', None
     if not sample or set(observed) != set(PAGES):
         return ('blocked' if flags else 'missing'), None
@@ -230,5 +258,7 @@ def check(cid, sample, sources, get):
         return 'unaligned', None
     if flags:
         # Keep separately from the verified baseline, even if both trades match.
-        return ('fragmented', verified) if verified['bps'] >= GAP_THRESHOLD else ('blocked', None)
+        if verified['bps'] >= GAP_THRESHOLD and flags & LIMITS:
+            return 'fragmented', verified
+        return 'price_only', verified
     return 'verified', verified
