@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Install only the isolated seven-day pilot. Never run the public release."""
 import argparse
+import datetime as dt
 import fcntl
 import hashlib
 import io
@@ -11,6 +12,7 @@ import re
 import subprocess
 import sys
 import tarfile
+import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import deploy_front as front
@@ -18,7 +20,15 @@ from deploy_release import UNIT_DIR, property_value, systemctl
 
 UNIT = 'orbit-slinky.service'
 INSTALL = Path('/opt/orbit-slinky')
-MODULES = ('orbit_slinky.py', 'orbit_slinky_stats.py', 'orbit_spreads.py')
+PREVIOUS = '2032f56feaec62b6b11423ca6d4be00f466e5d38'
+MODULES = ('orbit_slinky.py', 'orbit_slinky_stats.py', 'orbit_spreads.py', 'orbit_venues.py')
+# SHA-256 of the executables extracted after verifying ARCHIVES below.
+EXECUTABLES = {
+    'x86_64': 'e4ab4a2363aef335b068aacf821dcefd82852fbc94d094728f1a823a9d4fbfa8',
+    'aarch64': '8ceea0c56652ac839780e01879d7fef582fedf1a42dfa84b55277f155b0e6e34',
+}
+STATUS = re.compile(r'Private study slots=(\d+) comparisons=(\d+) seen CEX/CEX=[0-5]/5 '
+                    r'CEX/DEX=[0-2]/2 ends=(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)( v2 verified=\d+)?')
 LIMIT = 32_000_000
 # https://github.com/dydxprotocol/slinky/releases/tag/v1.3.6
 ARCHIVES = {
@@ -118,8 +128,7 @@ def install(files, exe):
             print('The original seven-day window has ended. No new collection.')
             return
         if (property_value(UNIT, 'ActiveState') != 'active'
-                or not re.fullmatch(r'Private study slots=\d+ comparisons=\d+ seen CEX/CEX=[0-5]/5 '
-                                    r'CEX/DEX=[0-2]/2 ends=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ', status)):
+                or not STATUS.fullmatch(status)):
             raise ValueError('No verified pilot status')
         if not enabled:
             systemctl('enable', UNIT)
@@ -134,12 +143,91 @@ def install(files, exe):
         raise
 
 
+def running():
+    verify_unit()
+    match = STATUS.fullmatch(property_value(UNIT, 'StatusText'))
+    if (not match or property_value(UNIT, 'ActiveState') != 'active'
+            or property_value(UNIT, 'UnitFileState') != 'enabled'):
+        raise ValueError('Expected the active, enabled private pilot')
+    return match
+
+
+def installed(path, limit):
+    meta = path.lstat()
+    if (path.is_symlink() or not path.is_file() or meta.st_uid != 0 or meta.st_nlink != 1
+            or meta.st_mode & 0o022 or not 0 < meta.st_size <= limit):
+        raise ValueError('Refused unexpected pilot file')
+    return path.read_bytes()
+
+
+def upgrade(files):
+    """Update only a recognized running pilot. Never open its state as root."""
+    before = running()
+    binary_path = front.target(INSTALL, 'slinky')
+    if hashlib.sha256(installed(binary_path, 200_000_000)).hexdigest() != EXECUTABLES.get(platform.machine()):
+        raise ValueError('Unexpected installed executable')
+    old = {}
+    for path, data in files.items():
+        if path.name == 'orbit_venues.py' and not before[4]:
+            if path.exists() or path.is_symlink():
+                raise ValueError('Unexpected additional module')
+            old[path] = None
+            continue
+        body = installed(path, 500_000)
+        relative = 'deploy/'+UNIT if path.name == UNIT else path.name
+        expected = data if before[4] else (front.git('show', PREVIOUS+':'+relative)+'\n').encode()
+        if body != expected or (path.name == UNIT and body != data):
+            raise ValueError('Unrecognized pilot installation')
+        if body != data:
+            old[path] = body
+    if before[4]:
+        print(before[0])
+        return
+    deadline = dt.datetime.strptime(before[3], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=dt.timezone.utc).timestamp()
+    # The v1 collector reserves a slot before sampling and can spend 65 s on it.
+    # Switch in the idle part of a slot, so a restart never truncates a burst.
+    now = time.time()
+    phase = (now-deadline) % 300
+    wait = 0 if 80 <= phase <= 265 else (80-phase) % 300
+    if deadline-now < wait+120:
+        raise ValueError('Too close to the original study deadline')
+    if wait:
+        print(f'Waiting {wait:.0f}s for the private collector to be idle.', flush=True)
+        time.sleep(wait)
+    ready = running()
+    if ready[3] != before[3] or ready[4] or not 75 <= (time.time()-deadline) % 300 <= 270:
+        raise ValueError('Study window changed')
+    systemctl('stop', UNIT)
+    try:
+        for path in old:
+            front.atomic_write(path, files[path])
+        systemctl('start', UNIT)
+        after = running()
+        if (not after[4] or after[3] != ready[3] or int(after[1]) < int(ready[1])
+                or int(after[2]) < int(ready[2])):
+            raise ValueError('Study continuity check failed')
+    except BaseException:
+        systemctl('stop', UNIT)
+        for path, data in old.items():
+            if data is None:
+                path.unlink(missing_ok=True)
+            else:
+                front.atomic_write(path, data)
+        systemctl('start', UNIT)
+        if running()[3] != ready[3]:
+            raise ValueError('Check pilot recovery')
+        print('Previous pilot code restored.', file=sys.stderr)
+        raise
+    print(after[0])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--revision', required=True)
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument('--download', action='store_true', help='Write a verified archive to stdout as an ordinary user')
     action.add_argument('--apply', action='store_true', help='Verify stdin again, then activate the pilot as root')
+    action.add_argument('--upgrade', action='store_true', help='Upgrade the running v1 pilot in place as root')
     args = parser.parse_args()
     if args.download:
         if os.geteuid() == 0 or sys.stdout.isatty():
@@ -157,7 +245,11 @@ def main():
         raise ValueError('Administrator activation required')
     with os.fdopen(os.open('/run/orbit-slinky-install.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600), 'r+b') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        install(plan(args.revision), binary(sys.stdin.buffer.read(LIMIT+1)))
+        files = plan(args.revision)
+        if args.upgrade:
+            upgrade(files)
+        else:
+            install(files, binary(sys.stdin.buffer.read(LIMIT+1)))
 
 
 if __name__ == '__main__':

@@ -151,7 +151,7 @@ class StudyTests(unittest.TestCase):
                 patch.object(pilot, 'burst', return_value={'ethereum': sample(NOW)}) as burst, \
                 patch.object(pilot, 'dex', return_value=None), patch.object(pilot, 'context', return_value={}), \
                 patch.object(pilot, 'notify'), patch.object(pilot.signal, 'signal'), patch.object(pilot.signal, 'alarm'), \
-                patch.object(pilot.spreads, 'collect_connect') as export:
+                patch.object(pilot, 'fetch', return_value=None), patch.object(pilot.spreads, 'collect_connect') as export:
             def finish(_):
                 pilot.time.time.return_value = NOW+stats.WEEK
             with patch.object(pilot.time, 'sleep', side_effect=finish):

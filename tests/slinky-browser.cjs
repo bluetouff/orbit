@@ -10,13 +10,17 @@ function report(at){
   const summary={episodes:0,pending:0,censored:0,missing_gap:0,missing_price:0,
     usd:{n:0,median:null},vs_btc:{n:0,median:null},change_bps:{n:0,median:null}};
   const horizon={all:summary,qualified:summary};
-  const row={at,first:at-3,last:at-1,low:'Bitstamp',high:'Coinbase',bps:20,streak:2,baseline:12,
+  const row={verdict:'verified',at,first:at-3,last:at-1,low:'Bitstamp',high:'Coinbase',bps:20,streak:2,baseline:12,
     percentile:100,relative:1.2,z:1.1,unusual:1,qualified:1};
   const series=['bitcoin','ethereum','solana','chainlink','bittensor','dex:ethereum','dex:chainlink'].map(key=>{
     const history=key==='ethereum'?[row]:[];
-    return {key,count:history.length,history,results:{1:horizon,24:horizon}};
+    const venues={Coinbase:{last:at-1,matched:at-1,flags:[],notices:[]},
+      Bitstamp:{last:at-3,matched:at-3,flags:[],notices:[]}};
+    const quality=history.length?{verdict:'verified',at,venues}:{verdict:'unverified',at:null,venues:{}};
+    return {key,count:history.length,history,checked:history.length,verified:history,verified_count:history.length,
+      incidents:[],quality,results:{1:horizon,24:horizon}};
   });
-  return {version:1,start:at-7200,end:at-7200+604800,at,finished:false,slots:25,expected:25,series};
+  return {version:2,start:at-7200,end:at-7200+604800,at,finished:false,slots:25,expected:25,series};
 }
 
 async function main(){
@@ -66,6 +70,30 @@ async function main(){
     await page.locator('#bubbleView').evaluate(view=>view.dataset.mode='market');
     await ring.waitFor({state:'attached'});
     await page.locator('#privateStudy').click();
+    const blocked=report(now),eth=blocked.series[1],q=eth.quality;
+    q.verdict='blocked';q.venues.Coinbase.flags=['stale','halted'];q.venues.Coinbase.last=now-30000;
+    q.venues.Coinbase.matched=null;q.venues.Bitstamp.flags=['withdrawal'];
+    eth.history[0].verdict='blocked';eth.verified=[];eth.verified_count=0;
+    eth.incidents=[{kind:'halted',ref:'abcdef123456',venue:'Coinbase',announced:now-600,seen:now-300,last_seen:now,cleared:null,
+      1:{status:'pending'},24:{status:'censored'}}];
+    await load(blocked);
+    await coin.locator('.private-halt').waitFor({state:'attached'});
+    assert.equal(await coin.getAttribute('data-private-transfer'),'');
+    assert.equal(await ring.count(),0);
+    assert.equal(await page.locator('#privateReport a').getAttribute('href'),'https://status.coinbase.com/incidents/abcdef123456');
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({width:1280,height:840});
+    await coin.focus();await page.keyboard.press('Enter');
+    await page.locator('#privateAsset').waitFor();
+    assert.match(await page.locator('#privateAsset').innerText(),/30000 s/);
+    await page.keyboard.press('Escape');
+    await page.locator('#privateStudy').click();
+    const forged=report(now);forged.series[1].quality.venues.Coinbase.flags=['stale'];
+    await load(forged);
+    await page.getByText(/Rapport invalide|Invalid report/).waitFor();
+    assert.equal(await page.locator('.private-halt,[data-private-transfer],[data-private-gap]').count(),0);
+    const legacy=report(now);legacy.version=1;await load(legacy);
+    await page.getByText(/Rapport invalide|Invalid report/).waitFor();
     await load(report(now-310));
     await page.locator('#privateReport section').first().waitFor();
     assert.equal(await ring.count(),0);

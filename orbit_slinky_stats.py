@@ -105,7 +105,7 @@ def reserve(db, slot):
         return db.execute('INSERT OR IGNORE INTO ticks(slot) VALUES (?)', (slot,)).rowcount == 1
 
 
-def record(db, slot, samples, quotes, now):
+def record(db, slot, samples, quotes, now, *, raw=False):
     with db:
         if not db.execute('UPDATE ticks SET at=? WHERE slot=? AND at IS NULL', (now, slot)).rowcount:
             raise ValueError('Invalid or duplicate observation')
@@ -123,6 +123,11 @@ def record(db, slot, samples, quotes, now):
             if prev and (s['from'] <= prev['last'] or slot <= prev['slot']):
                 continue
             bps = s['bps']
+            if raw:
+                # The v1 table is append-only. Preserve original gaps, never score receipt times.
+                db.execute('INSERT INTO gaps VALUES (?,?,?,?,?,?,?,?,0,NULL,0,0,0,0)',
+                           (series, slot, now, s['from'], s['to'], s['low'], s['high'], bps))
+                continue
             count, smaller = db.execute('SELECT count(*),sum(bps<?) FROM gaps WHERE series=? AND at>?',
                                         (bps, series, now-DAY)).fetchone()
             # Strict rank against exclusively earlier samples. A tie cannot beat itself.
@@ -185,22 +190,119 @@ def outcomes(db, series, hours, now, end):
     return groups
 
 
-def publish(db, directory, start, now):
+def open_review(path, start):
+    review, anchor = open_study(path, start)
+    if anchor != start:
+        review.close()
+        raise ValueError('Different study window')
+    review.executescript("""
+        CREATE TABLE IF NOT EXISTS checks(slot INTEGER, cid TEXT, verdict TEXT, detail TEXT, has_sample INTEGER,
+            PRIMARY KEY(slot,cid));
+        CREATE INDEX IF NOT EXISTS by_asset ON checks(cid,slot);
+        CREATE TABLE IF NOT EXISTS incidents(cid TEXT, venue TEXT, kind TEXT, ref TEXT,
+            announced INTEGER, first_slot INTEGER, last_slot INTEGER, cleared INTEGER,
+            PRIMARY KEY(cid,venue,kind,ref,first_slot));
+        CREATE INDEX IF NOT EXISTS ongoing ON incidents(cid,venue) WHERE cleared IS NULL;
+    """)
+    return review
+
+
+def track(db, cid, venue, info, slot, now):
+    """Only close a previously observed condition after a successful check of that condition."""
+    issues = {(k, ''): None for k in info['flags'] if k in
+              ('stale', 'deposit', 'withdrawal', 'restricted', 'halted')}
+    for notice in info['notices']:
+        for k in notice['flags']:
+            issues.pop((k, ''), None)
+            issues[k, notice['ref']] = notice['start']
+    for kind, ref in db.execute('SELECT kind,ref FROM incidents WHERE cid=? AND venue=? AND cleared IS NULL',
+                                 (cid, venue)).fetchall():
+        if (kind, ref) in issues:
+            continue
+        if 'unknown' in info['flags'] or (kind == 'stale' and info['last'] is None):
+            continue
+        db.execute('''UPDATE incidents SET cleared=? WHERE cid=? AND venue=? AND kind=? AND ref=?
+                      AND cleared IS NULL''', (now, cid, venue, kind, ref))
+    for (kind, ref), announced in issues.items():
+        updated = db.execute('''UPDATE incidents SET last_slot=? WHERE cid=? AND venue=? AND kind=? AND ref=?
+                                AND cleared IS NULL''', (slot, cid, venue, kind, ref))
+        if not updated.rowcount:
+            db.execute('INSERT INTO incidents VALUES (?,?,?,?,?,?,?,NULL)',
+                       (cid, venue, kind, ref, announced, slot, slot))
+
+
+def review_slot(db, slot, checks, samples, quotes, now, observed):
+    """One transaction for evidence, baselines, streaks and performance. No partial review on timeout."""
+    db.execute('BEGIN IMMEDIATE')
+    try:
+        db.execute('INSERT INTO ticks(slot) VALUES (?)', (slot,))
+        for cid, (verdict, sources) in checks.items():
+            db.execute('INSERT INTO checks VALUES (?,?,?,?,?)',
+                       (slot, cid, verdict, json.dumps(sources, allow_nan=False, separators=(',', ':')),
+                        cid in observed))
+            for venue, info in sources.items():
+                track(db, cid, venue, info, slot, now)
+        record(db, slot, samples, quotes, now)
+    except BaseException:
+        db.rollback()
+        raise
+
+
+def incident_history(db, cid, now, end):
+    rows = db.execute('''SELECT i.*, t.at AS seen, l.at AS last_seen, q.price, q.btc, q.observed
+        FROM incidents i JOIN ticks t ON t.slot=i.first_slot JOIN ticks l ON l.slot=i.last_slot
+        LEFT JOIN quotes q ON q.cid=i.cid AND q.slot=i.first_slot
+        WHERE i.cid=? ORDER BY i.cleared IS NULL DESC, i.first_slot DESC LIMIT 20''', (cid,))
+    history = []
+    for row in rows:
+        item = {k: row[k] for k in ('venue', 'kind', 'ref', 'announced', 'seen', 'last_seen', 'cleared', 'observed')}
+        for hours in (1, 24):
+            due = row['seen']+hours*3600
+            cutoff = min(due+600, now, end-1)
+            future = db.execute('''SELECT q.* FROM quotes q JOIN ticks t USING(slot) WHERE q.cid=?
+                AND q.observed BETWEEN ? AND ? AND q.btc_at>=? AND t.at<=? ORDER BY q.observed,q.slot LIMIT 1''',
+                                (cid, due, cutoff, due, cutoff)).fetchone()
+            status = ('censored' if due >= end else 'missing' if not row['price'] else 'measured' if future
+                      else 'pending' if now < min(due+600, end) else 'missing')
+            result = dict(status=status)
+            if status == 'measured':
+                factor = future['price']/row['price']
+                result.update(at=future['observed'], usd=round(100*(factor-1), 5),
+                              vs_btc=round(100*(factor*row['btc']/future['btc']-1), 5) if cid != 'bitcoin' else None)
+            item[str(hours)] = result
+        history.append(item)
+    return history
+
+
+def publish(db, directory, start, now, *, review):
     end = start+WEEK
     slots = db.execute('SELECT count(at) FROM ticks').fetchone()[0]
-    report = dict(version=1, start=start, end=end, at=min(now, end), finished=now >= end,
+    latest = db.execute('SELECT max(slot) FROM ticks WHERE at IS NOT NULL').fetchone()[0]
+    report = dict(version=2, start=start, end=end, at=min(now, end), finished=now >= end,
                   slots=slots, expected=min(WEEK//STEP, 1+(now-start)//STEP),
-                  cooldown=[dict(r) for r in db.execute('SELECT * FROM cooldown WHERE until_at>?', (now,))],
-                  series=[])
+                  cooldown=[dict(r) for conn in (db, review) for r in
+                            conn.execute('SELECT * FROM cooldown WHERE until_at>?', (now,))], series=[])
     for key in SERIES:
-        cid = key.split(':')[-1]
-        rows = db.execute('''SELECT g.*,q.observed,q.btc_at,q.z,q.relative FROM gaps g
-                             LEFT JOIN quotes q ON q.slot=g.slot AND q.cid=?
-                             WHERE g.series=? ORDER BY g.slot DESC LIMIT 24''', (cid, key))
-        history = [dict(row) for row in rows]
         count = db.execute('SELECT count(*) FROM gaps WHERE series=?', (key,)).fetchone()[0]
-        report['series'].append(dict(key=key, count=count, history=history,
-                                     results={str(h): outcomes(db, key, h, now, end) for h in (1, 24)}))
+        history = []
+        for raw in db.execute('''SELECT slot,at,first,last,low,high,bps FROM gaps
+                                 WHERE series=? ORDER BY slot DESC LIMIT 24''', (key,)):
+            check = review.execute('SELECT verdict FROM checks WHERE slot=? AND cid=?', (raw['slot'], key)).fetchone()
+            history.append(dict(raw, verdict=check[0] if check else 'unverified'))
+        rows = review.execute('''SELECT g.*,q.observed,q.btc_at,q.z,q.relative FROM gaps g
+                             LEFT JOIN quotes q ON q.slot=g.slot AND q.cid=?
+                             WHERE g.series=? ORDER BY g.slot DESC LIMIT 24''', (key, key))
+        verified = [dict(row) for row in rows]
+        n = review.execute('SELECT count(*) FROM gaps WHERE series=?', (key,)).fetchone()[0]
+        checked = review.execute('SELECT count(*) FROM checks WHERE cid=? AND has_sample=1', (key,)).fetchone()[0]
+        current = review.execute('''SELECT t.at,c.* FROM checks c JOIN ticks t USING(slot)
+                                    WHERE c.cid=? AND c.slot=?''', (key, latest)).fetchone()
+        quality = dict(verdict='unverified', at=None, venues={})
+        if current:
+            quality.update(verdict=current['verdict'], at=current['at'], venues=json.loads(current['detail']))
+        report['series'].append(dict(key=key, count=count, history=history, checked=checked, verified_count=n, verified=verified,
+                                     quality=quality, incidents=incident_history(review, key, now, end),
+                                     results={str(h): outcomes(review, key, h, now, end) for h in (1, 24)}))
     tmp = directory/'report.tmp'
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, 'w') as stream:

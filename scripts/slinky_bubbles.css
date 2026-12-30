@@ -8,3 +8,12 @@
 #privateReport strong{color:#ffb580}
 #privateReport summary{color:var(--accent);cursor:pointer}
 #privateReport h4{margin-top:10px}
+#bubbleFields [data-private-transfer]:not(:focus-visible){outline:3px dashed #d59dff;outline-offset:3px}
+#bubbleFields .private-halt{position:absolute;top:50%;right:0;transform:translate(50%,-50%);width:clamp(9px,9%,18px);aspect-ratio:1;border:2px solid #210f16;border-radius:50%;background:#ff586b;box-shadow:0 0 0 1px #ff96a1;pointer-events:none}
+#privateAsset:not([hidden]){margin:8px 0 14px;padding:12px;border:1px solid var(--line);border-radius:10px;font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+#privateAsset p{color:var(--muted);margin:5px 0}
+#privateAsset summary,#privateReport summary{color:var(--accent);cursor:pointer;padding:6px 0}
+:is(#privateReport,#privateAsset) a{text-decoration:underline;color:var(--accent)}
+:is(#privateReport,#privateAsset) .private-verdict{color:var(--muted)}
+:is(#privateReport,#privateAsset) .private-verdict[data-checked=verified]{color:#87ebc4}
+:is(#privateReport,#privateAsset) .private-verdict[data-checked=blocked]{color:#ffb1b8}

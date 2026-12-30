@@ -1,7 +1,9 @@
 """Private, bounded spread sampling. No export to the Orbit collector."""
 import datetime as dt
 import email.utils
+import gzip
 import http.client
+import io
 import json
 import math
 import os
@@ -13,10 +15,12 @@ import subprocess
 import sys
 import tempfile
 import time
+import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import orbit_spreads as spreads
 import orbit_slinky_stats as stats
+import orbit_venues as venues
 
 STATE = Path('/var/lib/orbit-slinky')
 RUNTIME = Path('/run/orbit-slinky')
@@ -29,7 +33,7 @@ POOLS = {
     'chainlink': ('0xfad57d2039c21811c8f2b5d5b65308aa99d31559',
                   '0x514910771af9ca656af840dff83e8264ecf986ca', 'Uniswap V3'),
 }
-HOSTS = {'pools': 'api.geckoterminal.com', 'spot': 'data-api.binance.vision'}
+HOSTS = {'pools': 'api.geckoterminal.com', 'spot': 'data-api.binance.vision', **venues.HOSTS}
 
 
 def compare(cid, rows, at):
@@ -46,6 +50,8 @@ def cex(text, now):
                  and item[1] in ('Coinbase', 'Bitstamp')]
         sample = compare(cid, valid, now)
         if sample:
+            sample['observed'] = {venue: (price, stamp) for _, venue, price, stamp in valid
+                                  if stamp in (sample['from'], sample['to'])}
             results[cid] = sample
     return results
 
@@ -177,17 +183,32 @@ def retry_at(status, header, now):
 
 
 def fetch(db, source, path):
-    conn = http.client.HTTPSConnection(HOSTS[source], timeout=6)
+    review = source in venues.HOSTS
+    if review and db.execute('SELECT 1 FROM cooldown WHERE source=? AND until_at>?',
+                             (source, int(time.time()))).fetchone():
+        return None
+    conn = http.client.HTTPSConnection(HOSTS[source], timeout=3 if review else 6)
     status, header = 0, ''
     try:
-        conn.request('GET', path, headers={'Accept': 'application/json', 'User-Agent': 'OrbitPrivateStudy/1'})
+        headers = {'Accept': 'application/json', 'User-Agent': 'OrbitPrivateStudy/1'}
+        if review:
+            headers.update({'Accept-Encoding': 'gzip', 'Cache-Control': 'no-cache'})
+        conn.request('GET', path, headers=headers)
         response = conn.getresponse()
         status, header = response.status, response.getheader('Retry-After', '')
         if status == 200:
+            if review:
+                date = email.utils.parsedate_to_datetime(response.getheader('Date', ''))
+                if not date.tzinfo or not -30 <= time.time()-date.timestamp() <= 300:
+                    raise ValueError('Stale venue response')
             raw = response.read(750001)
+            if review and len(raw) <= 750000 and response.getheader('Content-Encoding') == 'gzip':
+                with gzip.GzipFile(fileobj=io.BytesIO(raw)) as stream:
+                    raw = stream.read(750001)
             if len(raw) <= 750000:
                 return json.loads(raw)
-    except (OSError, ValueError, RecursionError, http.client.HTTPException):
+    except (OSError, ValueError, TypeError, RecursionError, OverflowError, http.client.HTTPException,
+            EOFError, zlib.error):
         pass
     finally:
         conn.close()
@@ -195,6 +216,33 @@ def fetch(db, source, path):
         db.execute('INSERT OR REPLACE INTO cooldown VALUES (?,?,?)',
                    (source, retry_at(status, header, int(time.time())), status))
     return None
+
+
+def audit(db, review, slot, samples, quotes, end):
+    """Run after the raw commit. No additional polling of the market collector."""
+    def get(source, path):
+        return fetch(review, source, path)
+
+    checks, verified = {}, {}
+    observed = {row[0] for row in db.execute('SELECT series FROM gaps WHERE slot=?', (slot,))}
+    controls = venues.controls(get)
+    for cid, sources in controls.items():
+        sample = samples.get(cid) if cid in observed else None
+        verdict, match = venues.check(cid, sample, sources, get)
+        if match:
+            prev = review.execute('SELECT last FROM gaps WHERE series=? ORDER BY slot DESC LIMIT 1', (cid,)).fetchone()
+            if prev and match['from'] <= prev['last']:
+                verdict = 'reused'
+            else:
+                verified[cid] = match
+        checks[cid] = verdict, sources
+    at = int(time.time())
+    if at < end:
+        for cid in list(verified):
+            if verified[cid]['from'] < at-spreads.MAX_AGE:
+                del verified[cid]
+                checks[cid] = 'unaligned', controls[cid]
+        stats.review_slot(review, slot, checks, verified, quotes, at, observed)
 
 
 def dex(db, slot):
@@ -246,21 +294,28 @@ def status_line(report):
     total = sum(row['count'] for row in report['series'])
     cex = len(seen & spreads.ASSETS.keys())
     deadline = dt.datetime.fromtimestamp(report['end'], dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-    return (f"Private study slots={report['slots']} comparisons={total} "
+    line = (f"Private study slots={report['slots']} comparisons={total} "
             f"seen CEX/CEX={cex}/5 CEX/DEX={len(seen)-cex}/2 ends={deadline}")
+    if report.get('version') == 2:
+        checked = sum(row['verified_count'] for row in report['series'])
+        line += f" v2 verified={checked}"
+    return line
 
 
 def run():
     signal.signal(signal.SIGALRM, expire)
     db, start = stats.open_study(STATE/'study.sqlite', int(time.time()))
+    review = stats.open_review(STATE/'review.sqlite', start)
     end = start+stats.WEEK
     ready = False
     while True:
         now = int(time.time())
         slot = (now-start)//stats.STEP
         if now >= end:
-            stats.publish(db, STATE, start, now)
+            stats.publish(db, STATE, start, now, review=review)
             notify('Private study complete', True)
+            db.close()
+            review.close()
             return
         if slot < 0:
             raise ValueError('Clock before study')
@@ -279,8 +334,15 @@ def run():
                 signal.alarm(0)
             at = int(time.time())
             if now <= at < end:
-                stats.record(db, slot, samples, quotes, at)
-        report = stats.publish(db, STATE, start, int(time.time()))
+                stats.record(db, slot, samples, quotes, at, raw=True)
+                signal.alarm(min(20, end-at))
+                try:
+                    audit(db, review, slot, samples, quotes, end)
+                except BudgetExpired:
+                    review.rollback()
+                finally:
+                    signal.alarm(0)
+        report = stats.publish(db, STATE, start, int(time.time()), review=review)
         notify(status_line(report), not ready)
         ready = True
         time.sleep(max(0, start+(slot+1)*stats.STEP-time.time()))

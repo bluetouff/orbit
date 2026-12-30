@@ -17,20 +17,64 @@
   const time=at=>new Date(at*1000).toISOString().slice(0,16).replace('T',' ')+' UTC';
   const int=x=>Number.isSafeInteger(x)&&x>=0;
   const validMetric=m=>int(m.n)&&(m.n?Number.isFinite(m.median):m.median===null);
+  const labels={
+    verified:['Vérifié','Verified'],unverified:['Non vérifié','Unverified'],blocked:['Écart exclu','Excluded'],
+    missing:['Sans relevé','No sample'],unaligned:['Transactions décalées','Trades too far apart'],reused:['Transaction déjà comptée','Reused trade'],
+    incident:['Incident en cours','Open incident'],unknown:['Contrôle indisponible','Check unavailable'],
+    stale:['Cours ancien, sans transaction récente','Stale quote, no recent trade'],unmatched:['Prix non retrouvé','Unmatched price'],
+    restricted:['Marché restreint','Restricted market'],halted:['Suspension de cotation signalée','Reported trading halt'],
+    transfers:['Transferts perturbés','Transfers disrupted'],deposit:['Dépôts suspendus','Deposits suspended'],
+    withdrawal:['Retraits suspendus','Withdrawals suspended'],pending:['En attente','Pending'],censored:['Hors fenêtre','Outside window']
+  };
+  const msg=k=>tr(...labels[k]);
+  const venues=['Coinbase','Bitstamp'];
+  const codes=['verified','unverified','blocked','missing','unaligned','reused'];
+  const flags=['incident','unknown','stale','unmatched','restricted','halted','transfers','deposit','withdrawal'];
+  const validRef=x=>typeof x==='string'&&/^[a-z0-9]{12}$/.test(x);
+  function validateQuality(s,r){
+    const q=s.quality,stamp=x=>int(x)&&x>0&&x<=r.at,optional=x=>x===null||stamp(x);
+    if(!codes.includes(q.verdict)||!optional(q.at)||!Array.isArray(s.incidents)||s.incidents.length>20||
+        !s.incidents.every(i=>venues.includes(i.venue)&&flags.includes(i.kind)&&(i.ref===''||validRef(i.ref))&&
+          optional(i.announced)&&stamp(i.seen)&&stamp(i.last_seen)&&i.last_seen>=i.seen&&optional(i.cleared)&&
+          ['1','24'].every(h=>['censored','pending','missing'].includes(i[h].status)||
+            (i[h].status==='measured'&&stamp(i[h].at)&&Number.isFinite(i[h].usd)&&
+              (i[h].vs_btc===null||Number.isFinite(i[h].vs_btc))))))return false;
+    if(q.verdict==='unverified')return q.at===null&&Object.keys(q.venues).length===0;
+    if(!stamp(q.at)||q.at<r.start||s.key.startsWith('dex:')||Object.keys(q.venues).length!==2)return false;
+    for(const name of venues){
+      const v=q.venues[name];
+      if(!optional(v.last)||!optional(v.matched)||!Array.isArray(v.flags)||v.flags.length>flags.length||
+         !v.flags.every(x=>flags.includes(x))||!Array.isArray(v.notices)||v.notices.length>50||
+         !v.notices.every(i=>validRef(i.ref)&&stamp(i.start)&&Array.isArray(i.flags)&&i.flags.length&&
+           i.flags.every(f=>v.flags.includes(f))))return false;
+      if(q.verdict==='verified'&&(v.flags.length||!v.matched||v.last<v.matched||v.last>q.at||q.at-v.matched>300))return false;
+    }
+    const a=q.venues.Coinbase.matched,b=q.venues.Bitstamp.matched,row=s.verified[0];
+    return q.verdict!=='verified'||(row?.at===q.at&&row.first===Math.min(a,b)&&row.last===Math.max(a,b)&&
+      s.history[0]?.verdict==='verified'&&s.history[0].bps===row.bps);
+  }
   function validate(r){
-    if(r?.version!==1||!int(r.start)||!int(r.at)||r.at>Math.floor(Date.now()/1000)||r.end!==r.start+604800||
+    if(r?.version!==2||!int(r.start)||!int(r.at)||r.at>Math.floor(Date.now()/1000)||r.end!==r.start+604800||
         r.start>r.at||r.at>r.end||r.finished!==(r.at===r.end)||!int(r.slots)||!int(r.expected)||
         r.slots>r.expected||r.expected>2016||!Array.isArray(r.series)||r.series.length!==7||
         new Set(r.series.map(s=>s.key)).size!==7)return false;
     return r.series.every(s=>{
       if(typeof s.key!=='string'||!Object.hasOwn(names,s.key)||!int(s.count)||s.count>r.slots||
-          !Array.isArray(s.history)||s.history.length!==Math.min(24,s.count))return false;
-      const venues=s.key.startsWith('dex:')?['Binance',s.key==='dex:ethereum'?'Uniswap V4':'Uniswap V3']:['Coinbase','Bitstamp'];
+          !Array.isArray(s.history)||s.history.length!==Math.min(24,s.count)||
+          !int(s.checked)||s.checked>s.count||!int(s.verified_count)||s.verified_count>s.checked||!Array.isArray(s.verified)||
+          s.verified.length!==Math.min(24,s.verified_count)||!validateQuality(s,r))return false;
+      const pair=s.key.startsWith('dex:')?['Binance',s.key==='dex:ethereum'?'Uniswap V4':'Uniswap V3']:venues;
       let before=r.at+1;
       for(const row of s.history){
+        if(!int(row.at)||row.at>=before||row.at<r.start||!codes.includes(row.verdict)||
+          !Number.isFinite(row.bps)||row.bps<0||row.bps>10000||!pair.includes(row.low)||!pair.includes(row.high)||row.low===row.high)return false;
+        before=row.at;
+      }
+      before=r.at+1;
+      for(const row of s.verified){
         if(!int(row.at)||row.at>=before||row.at<r.start||!int(row.first)||!int(row.last)||
            row.first>row.last||row.last-row.first>60||row.last>row.at||row.at-row.first>370||
-           !venues.includes(row.low)||!venues.includes(row.high)||row.low===row.high||
+           !pair.includes(row.low)||!pair.includes(row.high)||row.low===row.high||
            !Number.isFinite(row.bps)||row.bps<0||row.bps>10000||!int(row.baseline)||!int(row.streak)||
            !(row.percentile===null||Number.isFinite(row.percentile)&&row.percentile>=0&&row.percentile<=100)||
            ![row.relative,row.z].every(x=>x===null||Number.isFinite(x))||
@@ -53,32 +97,93 @@
     if(report&&!report.finished&&report.at<=now&&now<report.end&&state.settings.tf==='24h'&&
        state.settings.layout==='bubbles'&&state.analysis?.current&&!state.error&&$('bubbleView').dataset.mode!=='replay'){
       for(const s of report.series){
-        const row=s.history[0],dex=s.key.startsWith('dex:');
-        if(!row?.unusual||now-row.first>300||now-row.at>300)continue;
-        const id=s.key.split(':').at(-1);
-        const label=(dex?'CEX/DEX':'CEX/CEX')+' '+decimal(row.bps)+tr(' pb',' bp')+(row.qualified?' · '+tr('qualifié','qualified'):'');
-        active.set(id,[...(active.get(id)||[]),label]);
+        const q=s.quality,row=s.verified[0];
+        if(!q.at||now-q.at>300)continue;
+        const issues=new Set(venues.flatMap(name=>q.venues[name].flags));
+        const red=['stale','restricted','halted'].some(k=>issues.has(k));
+        const violet=['transfers','deposit','withdrawal'].some(k=>issues.has(k));
+        const orange=q.verdict==='verified'&&row?.unusual&&now-row.first<=300;
+        if(!orange&&!red&&!violet)continue;
+        const text=orange?'CEX/CEX '+decimal(row.bps)+tr(' pb',' bp'):[...issues].map(msg).join(' · ');
+        active.set(s.key,{red,violet,orange,text});
       }
     }
     const label=tr('Écarts privés','Private spreads')+(active.size?' · '+active.size:'');
     if(open.textContent!==label)open.textContent=label;
     for(const button of document.querySelectorAll('#bubbleFields .orbit-bubble,#bubbleBenchmark')){
-      const matches=active.get(button.dataset.bubble||'bitcoin');
-      if(matches){
-        button.dataset.privateGap='';button.setAttribute('aria-description',label+' · '+matches.join(' / '));
-      }else if(button.hasAttribute('data-private-gap')){
-        delete button.dataset.privateGap;button.removeAttribute('aria-description');
-      }
+      const signal=active.get(button.dataset.bubble||'bitcoin');
+      button.toggleAttribute('data-private-gap',Boolean(signal?.orange));
+      button.toggleAttribute('data-private-transfer',Boolean(signal?.violet));
+      const dot=button.querySelector('.private-halt');
+      if(signal?.red&&!dot){
+        const mark=node('i');mark.className='private-halt';mark.setAttribute('aria-hidden','true');button.append(mark);
+      }else if(!signal?.red)dot?.remove();
+      if(signal){
+        button.setAttribute('aria-description',label+' · '+signal.text);
+      }else if(button.hasAttribute('data-private-mark'))button.removeAttribute('aria-description');
+      button.toggleAttribute('data-private-mark',Boolean(signal));
     }
   }
 
+  function detail(section,s){
+    const q=s.quality;
+    const coverage=s.checked?s.verified_count+'/'+s.checked+tr(' contrôles réussis',' checks passed'):tr('Aucun relevé contrôlé','No samples checked');
+    const badge=node('strong',msg(q.verdict)+' · '+coverage);
+    badge.className='private-verdict';badge.dataset.checked=q.verdict;section.append(badge);
+    if(s.count>s.checked)section.append(node('p',(s.count-s.checked)+tr(' relevés bruts hors contrôle',' unchecked raw samples')));
+    if(!q.at)return;
+    section.append(node('p',tr('Contrôle du ','Checked ')+time(q.at)));
+    for(const name of venues){
+      const v=q.venues[name],line=node('p'),age=v.last===null?null:q.at-v.last;
+      const last=age===null?tr('dernière transaction inconnue','last trade unknown'):
+        tr('dernière transaction ','last trade ')+time(v.last)+' ('+age+' s)';
+      line.append(node('b',name),' · '+last);
+      if(v.flags.length)line.append(node('br'),[...new Set(v.flags)].map(msg).join(' · '));
+      section.append(line);
+    }
+    if(!s.incidents.length)return;
+    const history=node('details');
+    history.append(node('summary',tr('Incidents observés','Observed incidents')+' · '+s.incidents.length),
+      node('p',tr('Variation du marché après le premier constat, sans lien de causalité établi.',
+        'Market return after first detection, with no causal attribution.')));
+    for(const issue of s.incidents){
+      const p=node('p');
+      p.append(node('b',issue.venue+' · '+msg(issue.kind)));
+      if(issue.ref){
+        const a=node('a',tr('Avis officiel','Official notice'));
+        a.href=(issue.venue==='Coinbase'?'https://status.coinbase.com':'https://status.bitstamp.net')+'/incidents/'+issue.ref;
+        a.target='_blank';a.rel='noopener noreferrer';p.append(' · ',a);
+      }
+      if(issue.announced)p.append(node('br'),tr('Annonce ','Announced ')+time(issue.announced));
+      p.append(node('br'),tr('Vu ','Seen ')+time(issue.seen)+' → '+time(issue.last_seen));
+      if(issue.cleared)p.append(node('br'),tr('Fin constatée ','Clear at ')+time(issue.cleared));
+      for(const h of ['1','24']){
+        const m=issue[h];
+        const text=m.status==='measured'?decimal(m.usd)+'% USD'+(m.vs_btc===null?'':' · '+decimal(m.vs_btc)+'% vs BTC'):
+          m.status==='missing'?tr('Sans mesure','Unavailable'):msg(m.status);
+        p.append(node('br'),'+'+h+' h · '+text);
+      }
+      history.append(p);
+    }
+    section.append(history);
+  }
+
+  const asset=node('section');asset.id='privateAsset';asset.hidden=true;
+  $('assetContent').before(asset);
+  function showAsset(){
+    const s=report?.series.find(s=>s.key===state.activeCoin);
+    asset.replaceChildren();asset.hidden=!s;
+    if(s){asset.append(node('h3',tr('Contrôle privé des places · USD','Private venue checks · USD')));detail(asset,s);}
+  }
+  new MutationObserver(showAsset).observe($('assetIdentity'),{childList:true});
   function show(){
     title.textContent=tr('Écarts entre places','Venue spreads');
     close.setAttribute('aria-label',tr('Fermer','Close'));
     picker.setAttribute('aria-label',tr('Charger le bilan privé','Open private report'));
     clear.textContent=tr('Effacer de cet onglet','Clear from tab');clear.hidden=!report;
-    note.textContent=tr('Fichier local uniquement. Anneau orange sur la vue 24 h en direct pendant 5 min au maximum. Écart ≥ 10 pb sur deux relevés de même sens et supérieur à au moins 95 % des observations précédentes. Qualification avec activité élevée et écart au BTC.',
-      'Local file only. Orange ring on live 24h bubbles for up to 5 min. Gap ≥ 10 bp twice in the same direction, above at least 95% of prior observations. Qualification also requires high activity and a move relative to BTC.');
+    showAsset();
+    note.textContent=tr('Contrôles à la date du fichier local. Orange pour une divergence confirmée, violet pointillé pour des transferts perturbés et point rouge pour une cotation restreinte ou ancienne. Marqueurs sur les bulles 24 h en direct pendant 5 min au maximum.',
+      'Checks as of the local report. Orange for confirmed divergence, dashed violet for disrupted transfers and a red dot for restricted or stale trading. Markers on live 24h bubbles for up to 5 min.');
     output.replaceChildren();
     if(invalid)output.append(node('p',tr('Rapport invalide.','Invalid report.')));
     if(!report)return;
@@ -86,10 +191,17 @@
     output.append(node('p',(report.finished?tr('Terminé','Finished'):tr('Relevé','Snapshot'))+' · '+time(report.at)+
       ' · '+report.slots+'/'+report.expected+' '+tr('cycles','cycles')));
     for(const s of report.series){
-      const section=node('section'),r=s.history[0],dex=s.key.startsWith('dex:');
+      const section=node('section'),r=s.verified[0],dex=s.key.startsWith('dex:');
       const h=node('h3',names[s.key]+(dex?'/USDC · CEX/DEX':'/USD · CEX/CEX')+' · '+s.count);
       section.append(h);output.append(section);
-      if(!r){section.append(node('p',tr('Aucune comparaison','No comparison')));continue;}
+      if(!dex)detail(section,s);
+      else section.append(node('p',tr('Échanges observés uniquement. Disponibilité des transferts non vérifiée.',
+        'Observed swaps only. Transfer availability unverified.')));
+      const raw=node('details');raw.append(node('summary',tr('Relevés bruts','Raw observations')+' · '+s.count));
+      for(const v of s.history)raw.append(node('p',time(v.at)+' · '+decimal(v.bps)+bp+' · '+v.low+' → '+v.high+' · '+msg(v.verdict)));
+      if(s.count)section.append(raw);
+      if(!r)continue;
+      section.append(node('h4',tr('Dernier écart vérifié','Last verified spread')));
       const status=r.qualified?tr('Qualifié','Qualified'):r.unusual?tr('Inhabituel','Unusual'):
         r.baseline<12?tr('Historique en cours','Building history'):tr('Habituel','Typical');
       section.append(node('strong',decimal(r.bps)+bp+' · '+status),node('p',r.low+' → '+r.high+' · '+time(r.at)));
@@ -105,7 +217,7 @@
           tr(' · médianes',' · medians')+' · Δ '+mval(result.change_bps,bp)+' · USD '+mval(result.usd,'%')+' · vs BTC '+mval(result.vs_btc,'%')));
       }
       details.append(node('h4',tr('Derniers écarts','Recent gaps')));
-      for(const v of s.history)details.append(node('p',time(v.at)+' · '+decimal(v.bps)+bp+' · '+v.low+' → '+v.high));
+      for(const v of s.verified)details.append(node('p',time(v.at)+' · '+decimal(v.bps)+bp+' · '+v.low+' → '+v.high));
       section.append(details);
     }
   }
@@ -116,7 +228,7 @@
     const file=picker.files[0],current=++generation;
     report=null;invalid=false;paint();show();
     try{
-      if(!file||file.size>150000)throw Error();
+      if(!file||file.size>300000)throw Error();
       const data=JSON.parse(await file.text());
       if(current!==generation)return;
       if(!validate(data))throw Error();

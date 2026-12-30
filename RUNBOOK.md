@@ -756,6 +756,21 @@ before extraction. The only administrator step installs and starts this study.
 )
 ~~~
 
+For the running v1 pilot only, use the following command at the exact
+new checkout instead of a fresh install.
+
+~~~sh
+sudo python3 -I -B scripts/deploy_slinky.py --revision "$(git rev-parse HEAD)" --upgrade
+~~~
+
+It checks the previous release, installed executable digest, unchanged unit
+and active deadline. The upgrade waits for an idle part of a five-minute slot,
+restarts only the private service and checks the deadline and raw counters.
+On activation failure it restores the prior modules and starts the old service.
+A repeat at the same revision verifies the installation without restarting.
+No new archive, paid endpoint, additional daemon or public deployment is needed.
+The first v2 status can show zero verified observations until the next sample.
+
 Stop early with `sudo systemctl disable --now orbit-slinky.service`. The first
 start fixes the end time 168 hours later. Reboots and reactivation keep that
 deadline. Missed five-minute slots are not backfilled. The private directory
@@ -764,18 +779,55 @@ web roots and source control. Read the report with
 `sudo cat /var/lib/orbit-slinky/report.json`. To inspect a private copy locally,
 run `python3 scripts/preview.py --slinky` on your workstation, open
 [the bubble preview](http://127.0.0.1:8767/web/?view=bubbles) and use
-**Private spreads**. File selection stays in browser memory. The report keeps
-the latest 24 comparisons per series and outcomes for the whole window. Only
-unexpired anomalies can add an orange ring on the current 24h view.
+**Private spreads**. File selection stays in browser memory. The preview
+requires a v2 report. Keep the existing raw study, the review database and
+all reports private. Never publish them in the static site or public export.
+
+The original study retains every accepted raw gap. Historical v1 flags are
+superseded. There is no retrospective qualification by receipt time. The
+separate review.sqlite database uses the original study start, independent
+cooldowns and only newly checked evidence. Per series, count and history
+are raw, checked counts reviewed raw samples, verified_count and verified
+are confirmed matches. Both histories show up to 24 samples. Only verified
+observations enter ranks, streaks and episode outcomes. A missed check
+interrupts the streak. An empty result means insufficient evidence.
+
+An orange ring indicates an unusual verified divergence on live 24h bubbles.
+A dashed violet outline indicates a transfer disruption and a red dot signals
+a trading restriction or stale quote. Marks expire within five minutes and
+never appear during replay. The asset dialog shows the age at the check,
+source and incident history, including links to the official notices.
 
 - Five USD series compare Coinbase with Bitstamp via short Slinky sessions.
-  The times represent provider updates, not necessarily execution times.
+  The times represent provider updates. The private check runs only after
+  the raw commit, for at most 20 seconds. It uses two official active-incident
+  feeds ([Coinbase](https://status.coinbase.com/api/v2/incidents/unresolved.json),
+  [Bitstamp](https://status.bitstamp.net/api/v2/incidents/unresolved.json)),
+  three bulk market and transfer checks and at most ten bounded trade queries
+  per cycle. A provider failure or restriction prevents confirmation. Treat
+  announcements as detected incidents, never as proof of unrestricted transfers.
+  Bitstamp exposes separate deposit and withdrawal flags. Coinbase transfer
+  warnings rely on its incident notices. No transfer is attempted.
+- Check each price against [Coinbase trades](https://docs.cdp.coinbase.com/api-reference/exchange-api/rest-api/products/get-product-trades)
+  and [Bitstamp transactions](https://www.bitstamp.net/api/). Match the exact
+  USD price within the 60 seconds ending at that provider update, at whole-second
+  precision. The trade timestamps must themselves be within 60 seconds, fresh
+  within 300 seconds and newer than the previous verified pair. A flat price
+  with fresh trades is valid. Sparse or truncated trade history can reduce coverage.
+- The private report lists up to 20 recent incident conditions per asset, including
+  the announcement when available, first and last detection, and clearance
+  observed on a successful check. The +1h and +24h USD and BTC-relative returns
+  use Orbit quotes at first detection and the first aligned quotes in the ten
+  minutes after each horizon. Missing data stays missing. The returns do not
+  establish that the incident caused the move.
 - Two independent USDC series alternate every five minutes. They match native
   ETH or LINK on Ethereum using [pool swaps](https://api.geckoterminal.com/docs/index.html)
   of at least 100 USDC and the nearest of up to 1,000
   [Binance public trades](https://github.com/binance/binance-spot-api-docs/blob/master/faqs/market_data_only.md).
   The pool and token addresses are fixed. Quota errors pause both series for
   at least 15 minutes. A missing or unsuitable trade gives no measurement.
+  These series remain raw only because the public trade feeds do not verify
+  the full transfer path. They cannot trigger a fragmentation marker.
 - Times may differ by up to 60 seconds and observations expire after 300
   seconds. Gaps are 10,000 × (high / low − 1) basis points. A new episode
   requires two consecutive gaps of at least 10 bp in the same direction,
