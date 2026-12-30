@@ -20,7 +20,16 @@
   const labels={
     verified:['Vérifié','Verified'],unverified:['Non vérifié','Unverified'],blocked:['Écart exclu','Excluded'],
     missing:['Sans relevé','No sample'],unaligned:['Transactions décalées','Trades too far apart'],reused:['Transaction déjà comptée','Reused trade'],
-    incident:['Incident en cours','Open incident'],unknown:['Contrôle indisponible','Check unavailable'],
+    operational:['Marché ouvert','Market open'],fragmented:['Fragmentation sous restriction','Fragmentation under restrictions'],
+    expired:['Transactions expirées','Expired trades'],interrupted:['Nouvelle suspension','Halted again'],
+    limit_only:['Ordres limites uniquement','Limit orders only'],cancel_only:['Annulations uniquement','Cancellations only'],
+    post_only:['Ordres passifs uniquement','Post only'],auction_mode:['Enchères','Auction mode'],
+    unavailable:['Flux de transactions indisponible','Trade feed unavailable'],invalid:['Réponse invalide','Invalid response'],
+    empty:['Aucune transaction dans la fenêtre','No trade in window'],no_price:['Prix absent des transactions','Price absent from trades'],
+    later_only:['Prix observé seulement après le relevé','Price observed only later'],
+    outside_window:['Prix hors fenêtre de 60 s','Price outside 60s window'],not_checked:['Transactions non vérifiées','Trades not checked'],
+    matched:['Transaction retrouvée','Matched trade'],latest:['Dernière transaction','Last trade'],
+    monitoring:['Reprise sous surveillance','Reopening monitored'],incident:['Incident en cours','Open incident'],unknown:['Contrôle indisponible','Check unavailable'],
     stale:['Cours ancien, sans transaction récente','Stale quote, no recent trade'],unmatched:['Prix non retrouvé','Unmatched price'],
     restricted:['Marché restreint','Restricted market'],halted:['Suspension de cotation signalée','Reported trading halt'],
     transfers:['Transferts perturbés','Transfers disrupted'],deposit:['Dépôts suspendus','Deposits suspended'],
@@ -28,9 +37,36 @@
   };
   const msg=k=>tr(...labels[k]);
   const venues=['Coinbase','Bitstamp'];
-  const codes=['verified','unverified','blocked','missing','unaligned','reused'];
-  const flags=['incident','unknown','stale','unmatched','restricted','halted','transfers','deposit','withdrawal'];
+  const codes=['verified','unverified','blocked','missing','unaligned','reused','expired','fragmented'];
+  const flags=['monitoring','incident','unknown','stale','unmatched','restricted','halted','transfers','deposit','withdrawal'];
   const validRef=x=>typeof x==='string'&&/^[a-z0-9]{12}$/.test(x);
+  const markets=['operational','restricted','halted','unknown'];
+  const modes=['limit_only','post_only','cancel_only','auction_mode'];
+  const evidence=['not_checked','latest','matched','invalid','unavailable','empty','no_price','later_only','outside_window'];
+  const restrictions=['restricted','transfers','deposit','withdrawal'];
+  function validStudy(s,r){
+    const stamp=x=>int(x)&&x>=r.start&&x<=r.at,venue=x=>venues.includes(x.venue);
+    if(!Array.isArray(s.transitions)||s.transitions.length>24||!s.transitions.every(t=>
+      venue(t)&&stamp(t.at)&&markets.includes(t.market)&&(t.mode===null||modes.includes(t.mode))&&
+      Array.isArray(t.limits)&&t.limits.length<=3&&t.limits.every(k=>restrictions.includes(k))))return false;
+    if(!Array.isArray(s.rejections)||s.rejections.length>80||!s.rejections.every(x=>
+      (venue(x)||x.venue==='pair')&&stamp(x.at)&&int(x.count)&&x.count>0&&x.count<=s.checked&&
+      [...flags,...codes,...evidence,...modes].includes(x.reason)))return false;
+    if(!Array.isArray(s.reopenings)||s.reopenings.length>12||!s.reopenings.every(x=>
+      venue(x)&&stamp(x.detected)&&int(x.trade)&&x.trade<=x.detected&&x.detected-x.trade<=300&&
+      (x.announced===null||int(x.announced)&&x.announced<x.trade)&&
+      (x.status==='normalized'?stamp(x.normalized)&&x.normalized>x.detected&&x.seconds===x.normalized-x.detected&&x.interrupted===null:
+        x.seconds===null&&x.normalized===null&&(x.status==='interrupted'?stamp(x.interrupted)&&x.interrupted>x.detected:
+          x.interrupted===null&&x.status===(r.finished?'censored':'pending')))))return false;
+    const q=s.quality,f=s.fragmentation.current;
+    if(!int(s.fragmentation.count)||s.fragmentation.count>s.checked-s.verified_count)return false;
+    if(q.verdict!=='fragmented')return f===null;
+    const a=q.venues.Coinbase.matched,b=q.venues.Bitstamp.matched;
+    const causes=venues.flatMap(v=>q.venues[v].flags);
+    return s.fragmentation.count>0&&int(a)&&int(b)&&causes.some(x=>restrictions.includes(x))&&causes.every(x=>x==='monitoring'||restrictions.includes(x))&&
+      f.first===Math.min(a,b)&&f.last===Math.max(a,b)&&f.last-f.first<=60&&q.at-f.first<=300&&
+      f.bps>=10&&f.bps===s.history[0]?.bps&&s.history[0].verdict==='fragmented';
+  }
   function validateQuality(s,r){
     const q=s.quality,stamp=x=>int(x)&&x>0&&x<=r.at,optional=x=>x===null||stamp(x);
     if(!codes.includes(q.verdict)||!optional(q.at)||!Array.isArray(s.incidents)||s.incidents.length>20||
@@ -47,14 +83,17 @@
          !v.flags.every(x=>flags.includes(x))||!Array.isArray(v.notices)||v.notices.length>50||
          !v.notices.every(i=>validRef(i.ref)&&stamp(i.start)&&Array.isArray(i.flags)&&i.flags.length&&
            i.flags.every(f=>v.flags.includes(f))))return false;
-      if(q.verdict==='verified'&&(v.flags.length||!v.matched||v.last<v.matched||v.last>q.at||q.at-v.matched>300))return false;
+      if(!markets.includes(v.market)||(v.mode!==null&&!modes.includes(v.mode))||!evidence.includes(v.evidence))return false;
+      if(q.verdict==='verified'&&(v.flags.length||v.market!=='operational'||v.mode))return false;
+      if(['verified','fragmented'].includes(q.verdict)&&(!v.matched||v.evidence!=='matched'||
+         !['operational','restricted'].includes(v.market)||v.last<v.matched||v.last>q.at||q.at-v.matched>300))return false;
     }
     const a=q.venues.Coinbase.matched,b=q.venues.Bitstamp.matched,row=s.verified[0];
     return q.verdict!=='verified'||(row?.at===q.at&&row.first===Math.min(a,b)&&row.last===Math.max(a,b)&&
       s.history[0]?.verdict==='verified'&&s.history[0].bps===row.bps);
   }
   function validate(r){
-    if(r?.version!==2||!int(r.start)||!int(r.at)||r.at>Math.floor(Date.now()/1000)||r.end!==r.start+604800||
+    if(r?.version!==3||!int(r.start)||!int(r.at)||r.at>Math.floor(Date.now()/1000)||r.end!==r.start+604800||
         r.start>r.at||r.at>r.end||r.finished!==(r.at===r.end)||!int(r.slots)||!int(r.expected)||
         r.slots>r.expected||r.expected>2016||!Array.isArray(r.series)||r.series.length!==7||
         new Set(r.series.map(s=>s.key)).size!==7)return false;
@@ -62,7 +101,7 @@
       if(typeof s.key!=='string'||!Object.hasOwn(names,s.key)||!int(s.count)||s.count>r.slots||
           !Array.isArray(s.history)||s.history.length!==Math.min(24,s.count)||
           !int(s.checked)||s.checked>s.count||!int(s.verified_count)||s.verified_count>s.checked||!Array.isArray(s.verified)||
-          s.verified.length!==Math.min(24,s.verified_count)||!validateQuality(s,r))return false;
+          s.verified.length!==Math.min(24,s.verified_count)||!validateQuality(s,r)||!validStudy(s,r))return false;
       const pair=s.key.startsWith('dex:')?['Binance',s.key==='dex:ethereum'?'Uniswap V4':'Uniswap V3']:venues;
       let before=r.at+1;
       for(const row of s.history){
@@ -103,9 +142,11 @@
         const red=['stale','restricted','halted'].some(k=>issues.has(k));
         const violet=['transfers','deposit','withdrawal'].some(k=>issues.has(k));
         const orange=q.verdict==='verified'&&row?.unusual&&now-row.first<=300;
-        if(!orange&&!red&&!violet)continue;
+        const fragment=s.fragmentation.current;
+        const split=fragment&&now-fragment.first<=300;
+        if(!orange&&!red&&!violet&&!split)continue;
         const text=orange?'CEX/CEX '+decimal(row.bps)+tr(' pb',' bp'):[...issues].map(msg).join(' · ');
-        active.set(s.key,{red,violet,orange,text});
+        active.set(s.key,{red,violet,orange,split,text:split?msg('fragmented')+' · '+decimal(fragment.bps)+tr(' pb',' bp')+' · '+text:text});
       }
     }
     const label=tr('Écarts privés','Private spreads')+(active.size?' · '+active.size:'');
@@ -114,6 +155,10 @@
       const signal=active.get(button.dataset.bubble||'bitcoin');
       button.toggleAttribute('data-private-gap',Boolean(signal?.orange));
       button.toggleAttribute('data-private-transfer',Boolean(signal?.violet));
+      const split=button.querySelector('.private-split');
+      if(signal?.split&&!split){
+        const mark=node('i','≠');mark.className='private-split';mark.setAttribute('aria-hidden','true');button.append(mark);
+      }else if(!signal?.split)split?.remove();
       const dot=button.querySelector('.private-halt');
       if(signal?.red&&!dot){
         const mark=node('i');mark.className='private-halt';mark.setAttribute('aria-hidden','true');button.append(mark);
@@ -125,22 +170,61 @@
     }
   }
 
+  function breakdown(section,s){
+    const f=s.fragmentation,latest=s.reopenings[0];
+    if(f.current){
+      const signal=node('strong',tr('≠ Fragmentation sous restriction','≠ Fragmentation under restrictions')+
+        ' · '+decimal(f.current.bps)+tr(' pb',' bp'));
+      signal.className='private-fragment';section.append(signal);
+    }
+    if(f.count)section.append(node('p',f.count+tr(' écarts sous restriction, hors statistiques ordinaires.',
+      ' gaps under restrictions, excluded from ordinary statistics.')));
+    const duration=x=>x.seconds===null?msg(x.status):tr('Normalisation en ','Normalized in ')+
+      Math.floor(x.seconds/60)+' min '+x.seconds%60+' s';
+    if(latest)section.append(node('p',tr('Reprise confirmée sur ','Trading resumed on ')+latest.venue+
+      ' · '+time(latest.detected)+' · '+duration(latest)));
+    if(s.transitions.length||s.reopenings.length){
+      const log=node('details');
+      log.append(node('summary',tr('États et reprises','States and reopenings')),
+        node('p',tr('Retour à la normale après deux cycles vérifiés consécutifs sous 10 pb, après la reprise constatée.',
+          'Normalization requires two consecutive verified readings below 10 bp after the observed reopening.')));
+      for(const x of s.reopenings){
+        const p=node('p',x.venue+' · '+time(x.detected)+' · '+duration(x));
+        if(x.announced)p.append(node('br'),tr('Annonce de reprise ','Reopening announced ')+time(x.announced));
+        p.append(node('br'),tr('Transaction de confirmation ','Confirming trade ')+time(x.trade));log.append(p);
+      }
+      for(const t of s.transitions)log.append(node('p',[time(t.at),t.venue,msg(t.market),
+        ...(t.mode?[msg(t.mode)]:[]),...t.limits.map(msg)].join(' · ')));
+      section.append(log);
+    }
+    if(s.rejections.length){
+      const summary=node('details');
+      summary.append(node('summary',tr('Relevés exclus','Excluded observations')+' · '+(s.checked-s.verified_count)),
+        node('p',tr('Dernière occurrence par motif. Plusieurs motifs peuvent concerner un même relevé.',
+          'Last occurrence by reason. A sample can have multiple reasons.')));
+      for(const x of s.rejections)summary.append(node('p',[
+        x.venue==='pair'?tr('Paire','Pair'):x.venue,msg(x.reason),'×'+x.count,time(x.at)].join(' · ')));
+      section.append(summary);
+    }
+  }
+
   function detail(section,s){
     const q=s.quality;
     const coverage=s.checked?s.verified_count+'/'+s.checked+tr(' contrôles réussis',' checks passed'):tr('Aucun relevé contrôlé','No samples checked');
     const badge=node('strong',msg(q.verdict)+' · '+coverage);
     badge.className='private-verdict';badge.dataset.checked=q.verdict;section.append(badge);
     if(s.count>s.checked)section.append(node('p',(s.count-s.checked)+tr(' relevés bruts hors contrôle',' unchecked raw samples')));
-    if(!q.at)return;
-    section.append(node('p',tr('Contrôle du ','Checked ')+time(q.at)));
-    for(const name of venues){
+    if(q.at)section.append(node('p',tr('Contrôle du ','Checked ')+time(q.at)));
+    for(const name of q.at?venues:[]){
       const v=q.venues[name],line=node('p'),age=v.last===null?null:q.at-v.last;
       const last=age===null?tr('dernière transaction inconnue','last trade unknown'):
         tr('dernière transaction ','last trade ')+time(v.last)+' ('+age+' s)';
-      line.append(node('b',name),' · '+last);
+      line.append(node('b',name),' · '+msg(v.market)+(v.mode?' · '+msg(v.mode):''),
+        node('br'),v.evidence==='not_checked'?msg(v.evidence):last);
       if(v.flags.length)line.append(node('br'),[...new Set(v.flags)].map(msg).join(' · '));
       section.append(line);
     }
+    breakdown(section,s);
     if(!s.incidents.length)return;
     const history=node('details');
     history.append(node('summary',tr('Incidents observés','Observed incidents')+' · '+s.incidents.length),
@@ -182,8 +266,8 @@
     picker.setAttribute('aria-label',tr('Charger le bilan privé','Open private report'));
     clear.textContent=tr('Effacer de cet onglet','Clear from tab');clear.hidden=!report;
     showAsset();
-    note.textContent=tr('Contrôles à la date du fichier local. Orange pour une divergence confirmée, violet pointillé pour des transferts perturbés et point rouge pour une cotation restreinte ou ancienne. Marqueurs sur les bulles 24 h en direct pendant 5 min au maximum.',
-      'Checks as of the local report. Orange for confirmed divergence, dashed violet for disrupted transfers and a red dot for restricted or stale trading. Markers on live 24h bubbles for up to 5 min.');
+    note.textContent=tr('Contrôles à la date du fichier local. Orange pour une divergence confirmée, ≠ pour un écart d’au moins 10 pb sous restriction, violet pointillé pour des transferts perturbés et point rouge pour une cotation restreinte ou ancienne. Marqueurs sur les bulles 24 h en direct pendant 5 min au maximum.',
+      'Checks as of the local report. Orange for confirmed divergence, ≠ for a gap of at least 10 bp under restrictions, dashed violet for disrupted transfers and a red dot for restricted or stale trading. Markers on live 24h bubbles for up to 5 min.');
     output.replaceChildren();
     if(invalid)output.append(node('p',tr('Rapport invalide.','Invalid report.')));
     if(!report)return;

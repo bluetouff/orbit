@@ -14,13 +14,13 @@ function report(at){
     percentile:100,relative:1.2,z:1.1,unusual:1,qualified:1};
   const series=['bitcoin','ethereum','solana','chainlink','bittensor','dex:ethereum','dex:chainlink'].map(key=>{
     const history=key==='ethereum'?[row]:[];
-    const venues={Coinbase:{last:at-1,matched:at-1,flags:[],notices:[]},
-      Bitstamp:{last:at-3,matched:at-3,flags:[],notices:[]}};
+    const venues={Coinbase:{market:'operational',mode:null,evidence:'matched',last:at-1,matched:at-1,flags:[],notices:[]},
+      Bitstamp:{market:'operational',mode:null,evidence:'matched',last:at-3,matched:at-3,flags:[],notices:[]}};
     const quality=history.length?{verdict:'verified',at,venues}:{verdict:'unverified',at:null,venues:{}};
     return {key,count:history.length,history,checked:history.length,verified:history,verified_count:history.length,
-      incidents:[],quality,results:{1:horizon,24:horizon}};
+      fragmentation:{count:0,current:null},transitions:[],reopenings:[],rejections:[],incidents:[],quality,results:{1:horizon,24:horizon}};
   });
-  return {version:2,start:at-7200,end:at-7200+604800,at,finished:false,slots:25,expected:25,series};
+  return {version:3,start:at-7200,end:at-7200+604800,at,finished:false,slots:25,expected:25,series};
 }
 
 async function main(){
@@ -76,6 +76,7 @@ async function main(){
     eth.history[0].verdict='blocked';eth.verified=[];eth.verified_count=0;
     eth.incidents=[{kind:'halted',ref:'abcdef123456',venue:'Coinbase',announced:now-600,seen:now-300,last_seen:now,cleared:null,
       1:{status:'pending'},24:{status:'censored'}}];
+    q.venues.Coinbase.market='halted';q.venues.Coinbase.evidence='outside_window';
     await load(blocked);
     await coin.locator('.private-halt').waitFor({state:'attached'});
     assert.equal(await coin.getAttribute('data-private-transfer'),'');
@@ -88,6 +89,26 @@ async function main(){
     assert.match(await page.locator('#privateAsset').innerText(),/30000 s/);
     await page.keyboard.press('Escape');
     await page.locator('#privateStudy').click();
+    const split=report(now),item=split.series[1];
+    item.quality.verdict='fragmented';item.history[0].verdict='fragmented';item.verified=[];item.verified_count=0;
+    Object.assign(item.quality.venues.Coinbase,{market:'restricted',flags:['restricted'],mode:'limit_only'});
+    item.transitions=[{at:now,venue:'Coinbase',market:'restricted',mode:'limit_only',limits:[]}];
+    item.rejections=[{at:now,venue:'Coinbase',reason:'limit_only',count:1}];
+    item.reopenings=[{venue:'Coinbase',announced:now-1250,trade:now-1205,detected:now-1200,normalized:now-300,
+      seconds:900,status:'normalized',interrupted:null}];
+    item.fragmentation={count:1,current:{first:now-3,last:now-1,bps:20}};
+    await load(split);
+    await coin.locator('.private-split').waitFor({state:'attached'});
+    assert.equal(await ring.count(),0);
+    assert.match(await page.locator('#privateReport').innerText(),/Normalisation en 15 min/);
+    await page.getByText('Relevés exclus · 1',{exact:true}).click();
+    assert.match(await page.locator('#privateReport').innerText(),/Ordres limites uniquement/);
+    await page.setViewportSize({width:320,height:680});
+    assert.ok(await page.locator('#privateReport').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    item.quality.venues.Coinbase.flags=['stale'];
+    await load(split);
+    await page.getByText(/Rapport invalide|Invalid report/).waitFor();
+    assert.equal(await page.locator('.private-split').count(),0);
     const forged=report(now);forged.series[1].quality.venues.Coinbase.flags=['stale'];
     await load(forged);
     await page.getByText(/Rapport invalide|Invalid report/).waitFor();

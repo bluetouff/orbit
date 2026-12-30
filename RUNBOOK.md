@@ -756,7 +756,7 @@ before extraction. The only administrator step installs and starts this study.
 )
 ~~~
 
-For the running v1 pilot only, use the following command at the exact
+For a running v1 or v2 pilot only, use the following command at the exact
 new checkout instead of a fresh install.
 
 ~~~sh
@@ -765,11 +765,23 @@ sudo python3 -I -B scripts/deploy_slinky.py --revision "$(git rev-parse HEAD)" -
 
 It checks the previous release, installed executable digest, unchanged unit
 and active deadline. The upgrade waits for an idle part of a five-minute slot,
-restarts only the private service and checks the deadline and raw counters.
+restarts only the private service and checks the deadline, raw counters and existing verified count.
 On activation failure it restores the prior modules and starts the old service.
 A repeat at the same revision verifies the installation without restarting.
 No new archive, paid endpoint, additional daemon or public deployment is needed.
-The first v2 status can show zero verified observations until the next sample.
+The v3 status preserves the cumulative verified count. A previous v2 verdict
+is never presented as the current v3 control. Allow one cycle before checking
+current market states. To see the latest private summary and rejection reasons
+without sending data to a server, run the following in the same checkout.
+
+~~~sh
+sudo cat /var/lib/orbit-slinky/report.json | python3 -I -B scripts/slinky_report.py
+~~~
+
+Rejections are counted by cause and venue. Several causes can describe a single
+sample. A missing raw pair is outside this denominator. The v2 checks retain
+their recorded reasons, even when the new breakdown is more specific.
+A missing trade timestamp means the execution was not verified.
 
 Stop early with `sudo systemctl disable --now orbit-slinky.service`. The first
 start fixes the end time 168 hours later. Reboots and reactivation keep that
@@ -780,7 +792,7 @@ web roots and source control. Read the report with
 run `python3 scripts/preview.py --slinky` on your workstation, open
 [the bubble preview](http://127.0.0.1:8767/web/?view=bubbles) and use
 **Private spreads**. File selection stays in browser memory. The preview
-requires a v2 report. Keep the existing raw study, the review database and
+requires a v3 report. Keep the existing raw study, the review database and
 all reports private. Never publish them in the static site or public export.
 
 The original study retains every accepted raw gap. Historical v1 flags are
@@ -797,6 +809,30 @@ A dashed violet outline indicates a transfer disruption and a red dot signals
 a trading restriction or stale quote. Marks expire within five minutes and
 never appear during replay. The asset dialog shows the age at the check,
 source and incident history, including links to the official notices.
+
+### Reading private market states
+
+- Trading is open, restricted, halted or unknown. The initial headline is
+  applied first, followed by dated updates in time order. Trading and transfers
+  change independently. A limit-only order book can match trades. A monitoring
+  notice alone cannot qualify an ordinary gap. See the [product flags](https://docs.cdp.coinbase.com/api-reference/exchange-api/rest-api/products/get-all-known-trading-pairs).
+- The review database records changes of market state, order mode or transfer
+  restrictions from v3 onward. The report shows the last 24 transitions and
+  12 reopenings per asset. An older announcement is kept separately from the
+  first confirmed observation. A reopening requires a recent execution after
+  an observed halt or explicit reopening notice, with matching allowed.
+- Normalization time starts at detection and ends at the second consecutive
+  unrestricted, verified gap below 10 bp. Both pairs must have traded after
+  detection. Missing slots reset the two-reading test. Another halt interrupts
+  pending measurements. An unfinished measurement is censored at the deadline.
+- The ≠ mark identifies a gap of at least 10 bp observed during a trading or
+  transfer restriction. Both executions must still be fresh, aligned, distinct
+  from previously counted executions and matched by price. A halt, stale quote,
+  unknown status or missing trade cannot generate this mark. This association
+  does not establish a cause or an executable opportunity. Restricted gaps are
+  stored separately and never enter ordinary spread statistics.
+- The private upgrade uses the same polling budget and adds no requests or
+  dependencies. No data leaves the pilot through the public release path.
 
 - Five USD series compare Coinbase with Bitstamp via short Slinky sessions.
   The times represent provider updates. The private check runs only after

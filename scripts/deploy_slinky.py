@@ -20,7 +20,8 @@ from deploy_release import UNIT_DIR, property_value, systemctl
 
 UNIT = 'orbit-slinky.service'
 INSTALL = Path('/opt/orbit-slinky')
-PREVIOUS = '2032f56feaec62b6b11423ca6d4be00f466e5d38'
+PREVIOUS = {None: '2032f56feaec62b6b11423ca6d4be00f466e5d38',
+            '2': '3f37d9a05f11368644d53f1388b4781d15338a07'}
 MODULES = ('orbit_slinky.py', 'orbit_slinky_stats.py', 'orbit_spreads.py', 'orbit_venues.py')
 # SHA-256 of the executables extracted after verifying ARCHIVES below.
 EXECUTABLES = {
@@ -28,7 +29,7 @@ EXECUTABLES = {
     'aarch64': '8ceea0c56652ac839780e01879d7fef582fedf1a42dfa84b55277f155b0e6e34',
 }
 STATUS = re.compile(r'Private study slots=(\d+) comparisons=(\d+) seen CEX/CEX=[0-5]/5 '
-                    r'CEX/DEX=[0-2]/2 ends=(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)( v2 verified=\d+)?')
+                    r'CEX/DEX=[0-2]/2 ends=(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ)(?: v([23]) verified=(\d+))?')
 LIMIT = 32_000_000
 # https://github.com/dydxprotocol/slinky/releases/tag/v1.3.6
 ARCHIVES = {
@@ -175,27 +176,27 @@ def upgrade(files):
             continue
         body = installed(path, 500_000)
         relative = 'deploy/'+UNIT if path.name == UNIT else path.name
-        expected = data if before[4] else (front.git('show', PREVIOUS+':'+relative)+'\n').encode()
+        expected = data if before[4] == '3' else (front.git('show', PREVIOUS[before[4]]+':'+relative)+'\n').encode()
         if body != expected or (path.name == UNIT and body != data):
             raise ValueError('Unrecognized pilot installation')
         if body != data:
             old[path] = body
-    if before[4]:
+    if before[4] == '3':
         print(before[0])
         return
     deadline = dt.datetime.strptime(before[3], '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=dt.timezone.utc).timestamp()
-    # The v1 collector reserves a slot before sampling and can spend 65 s on it.
+    # Sampling reserves a slot, then takes up to 65 s plus 20 s for v2 checks.
     # Switch in the idle part of a slot, so a restart never truncates a burst.
     now = time.time()
     phase = (now-deadline) % 300
-    wait = 0 if 80 <= phase <= 265 else (80-phase) % 300
+    wait = 0 if 100 <= phase <= 265 else (100-phase) % 300
     if deadline-now < wait+120:
         raise ValueError('Too close to the original study deadline')
     if wait:
         print(f'Waiting {wait:.0f}s for the private collector to be idle.', flush=True)
         time.sleep(wait)
     ready = running()
-    if ready[3] != before[3] or ready[4] or not 75 <= (time.time()-deadline) % 300 <= 270:
+    if ready[3] != before[3] or ready[4] != before[4] or not 95 <= (time.time()-deadline) % 300 <= 270:
         raise ValueError('Study window changed')
     systemctl('stop', UNIT)
     try:
@@ -203,7 +204,7 @@ def upgrade(files):
             front.atomic_write(path, files[path])
         systemctl('start', UNIT)
         after = running()
-        if (not after[4] or after[3] != ready[3] or int(after[1]) < int(ready[1])
+        if (after[4] != '3' or after[3] != ready[3] or int(after[5]) < int(ready[5] or 0) or int(after[1]) < int(ready[1])
                 or int(after[2]) < int(ready[2])):
             raise ValueError('Study continuity check failed')
     except BaseException:
@@ -227,7 +228,7 @@ def main():
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument('--download', action='store_true', help='Write a verified archive to stdout as an ordinary user')
     action.add_argument('--apply', action='store_true', help='Verify stdin again, then activate the pilot as root')
-    action.add_argument('--upgrade', action='store_true', help='Upgrade the running v1 pilot in place as root')
+    action.add_argument('--upgrade', action='store_true', help='Upgrade the running private pilot in place as root')
     args = parser.parse_args()
     if args.download:
         if os.geteuid() == 0 or sys.stdout.isatty():

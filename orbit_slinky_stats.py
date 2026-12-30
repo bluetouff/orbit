@@ -6,10 +6,11 @@ import os
 import sqlite3
 import statistics
 
-from orbit_spreads import ASSETS, DAY
+from orbit_spreads import ASSETS, DAY, MAX_AGE
 
 WEEK = 7*DAY
 STEP = 300
+GAP_THRESHOLD = 10
 SERIES = (*ASSETS, 'dex:ethereum', 'dex:chainlink')
 CHANGE = 'price_change_percentage_24h_in_currency'
 
@@ -134,7 +135,7 @@ def record(db, slot, samples, quotes, now, *, raw=False):
             rank = 100*smaller/count if count >= 12 else None
             continues = (prev and prev['slot'] == slot-period and prev['low'] == s['low']
                          and now-prev['at'] <= period*STEP+90)
-            streak = (prev['streak']+1 if continues else 1) if bps >= 10 else 0
+            streak = (prev['streak']+1 if continues else 1) if bps >= GAP_THRESHOLD else 0
             unusual = streak >= 2 and rank is not None and rank >= 95
             episode = unusual and not (continues and prev['unusual'])
             z, relative = quotes[cid][-2:] if cid in quotes else (None, None)
@@ -202,6 +203,12 @@ def open_review(path, start):
         CREATE TABLE IF NOT EXISTS incidents(cid TEXT, venue TEXT, kind TEXT, ref TEXT,
             announced INTEGER, first_slot INTEGER, last_slot INTEGER, cleared INTEGER,
             PRIMARY KEY(cid,venue,kind,ref,first_slot));
+        CREATE TABLE IF NOT EXISTS transitions(cid TEXT, venue TEXT, slot INTEGER, at INTEGER,
+            last_seen INTEGER, market TEXT, mode TEXT, limits TEXT, PRIMARY KEY(cid,venue,slot));
+        CREATE TABLE IF NOT EXISTS reopenings(cid TEXT, venue TEXT, slot INTEGER, detected INTEGER,
+            announced INTEGER, trade INTEGER, normalized INTEGER, interrupted INTEGER, PRIMARY KEY(cid,venue,slot));
+        CREATE TABLE IF NOT EXISTS fragments(cid TEXT, slot INTEGER, first INTEGER, last INTEGER,
+            bps REAL, PRIMARY KEY(cid,slot));
         CREATE INDEX IF NOT EXISTS ongoing ON incidents(cid,venue) WHERE cleared IS NULL;
     """)
     return review
@@ -231,7 +238,90 @@ def track(db, cid, venue, info, slot, now):
                        (cid, venue, kind, ref, announced, slot, slot))
 
 
-def review_slot(db, slot, checks, samples, quotes, now, observed):
+def market_history(db, cid, venue, info, slot, now):
+    """Retain the reported trading state separately from trade freshness and transfer flags."""
+    market = info['market']
+    limits = ','.join(sorted(set(info['flags']) & {'deposit', 'withdrawal', 'transfers'}))
+    previous = db.execute('''SELECT market,mode,limits,slot FROM transitions
+                             WHERE cid=? AND venue=? ORDER BY slot DESC LIMIT 1''', (cid, venue)).fetchone()
+    if not previous or tuple(previous)[:3] != (market, info['mode'], limits):
+        db.execute('INSERT INTO transitions VALUES (?,?,?,?,?,?,?,?)',
+                   (cid, venue, slot, now, now, market, info['mode'], limits))
+    else:
+        db.execute('UPDATE transitions SET last_seen=? WHERE cid=? AND venue=? AND slot=?',
+                   (now, cid, venue, previous['slot']))
+    if market == 'halted':
+        if not previous or previous['market'] != 'halted':
+            db.execute('''UPDATE reopenings SET interrupted=? WHERE cid=? AND normalized IS NULL
+                          AND detected<? AND interrupted IS NULL''', (now, cid, now))
+        return
+    trade = info['last']
+    if (market == 'unknown' or info['mode'] in ('cancel_only', 'auction_mode', 'post_only')
+            or trade is None or not now-MAX_AGE <= trade <= now):
+        return
+    # A previous v2 headline alone is not evidence that matching actually stopped.
+    halt = db.execute("""SELECT last_seen FROM transitions WHERE cid=? AND venue=?
+                         AND market='halted' ORDER BY slot DESC LIMIT 1""", (cid, venue)).fetchone()
+    announced = max((i['resumed'] for i in info['notices'] if i['resumed']), default=None)
+    since = max(announced or 0, halt[0] if halt else 0)
+    if not since or trade <= since:
+        return
+    previous = db.execute('SELECT max(detected) FROM reopenings WHERE cid=? AND venue=?', (cid, venue)).fetchone()[0]
+    if previous is None or since > previous:
+        db.execute('''INSERT INTO reopenings(cid,venue,slot,detected,announced,trade)
+                      VALUES (?,?,?,?,?,?)''', (cid, venue, slot, now, announced, trade))
+
+
+def settle(db, cid, match, slot, now):
+    """Two separate post-reopening sub-threshold observations, with no gaps in between."""
+    if match['bps'] >= GAP_THRESHOLD:
+        return
+    prev = db.execute('SELECT first,at,bps FROM gaps WHERE series=? AND slot=?', (cid, slot-1)).fetchone()
+    if prev and prev['bps'] < GAP_THRESHOLD and 0 < now-prev['at'] <= STEP+90:
+        db.execute('''UPDATE reopenings SET normalized=? WHERE cid=? AND detected<=?
+                      AND normalized IS NULL AND interrupted IS NULL''', (now, cid, prev['first']))
+
+
+def diagnostics(db, cid, latest, finished):
+    transitions = [dict(r) for r in db.execute('''SELECT venue,at,market,mode,limits FROM transitions
+        WHERE cid=? ORDER BY slot DESC,venue LIMIT 24''', (cid,))]
+    for row in transitions:
+        row['limits'] = row['limits'].split(',') if row['limits'] else []
+    recoveries = []
+    for r in db.execute('''SELECT venue,detected,trade,announced,normalized,interrupted FROM reopenings
+                           WHERE cid=? ORDER BY slot DESC,venue LIMIT 12''', (cid,)):
+        state = ('normalized' if r['normalized'] else 'interrupted' if r['interrupted'] else
+                 'censored' if finished else 'pending')
+        recoveries.append(dict(r, status=state, seconds=r['normalized']-r['detected'] if r['normalized'] else None))
+    # Decode only rejected observations. Older v2 evidence may give the flag but no more detail.
+    rejected = {}
+    for row in db.execute("""SELECT t.at,c.verdict,c.detail FROM checks c JOIN ticks t USING(slot)
+                             WHERE c.cid=? AND c.has_sample=1 AND c.verdict!='verified'""", (cid,)):
+        causes = set()
+        if row['verdict'] != 'blocked':
+            causes.add(('pair', row['verdict']))
+        for venue, info in json.loads(row['detail']).items():
+            for flag in info['flags']:
+                evidence = info.get('evidence')
+                if flag == 'unmatched' and evidence in ('no_price', 'later_only', 'outside_window', 'empty'):
+                    flag = evidence
+                if flag == 'unknown' and evidence in ('invalid', 'unavailable', 'empty'):
+                    flag = evidence
+                if flag == 'restricted' and info.get('mode'):
+                    flag = info['mode']
+                causes.add((venue, flag))
+        for venue, reason in causes or {('pair', row['verdict'])}:
+            entry = rejected.setdefault((venue, reason), dict(venue=venue, reason=reason, count=0, at=0))
+            entry['count'] += 1
+            entry['at'] = max(entry['at'], row['at'])
+    reasons = sorted(rejected.values(), key=lambda x: (-x['count'], x['venue'], x['reason']))
+    fragments = db.execute('SELECT count(*) FROM fragments WHERE cid=?', (cid,)).fetchone()[0]
+    active = db.execute('SELECT first,last,bps FROM fragments WHERE cid=? AND slot=?', (cid, latest)).fetchone()
+    return dict(transitions=transitions, reopenings=recoveries, rejections=reasons,
+                fragmentation=dict(count=fragments, current=dict(active) if active else None))
+
+
+def review_slot(db, slot, checks, samples, quotes, now, observed, fragments):
     """One transaction for evidence, baselines, streaks and performance. No partial review on timeout."""
     db.execute('BEGIN IMMEDIATE')
     try:
@@ -242,6 +332,13 @@ def review_slot(db, slot, checks, samples, quotes, now, observed):
                         cid in observed))
             for venue, info in sources.items():
                 track(db, cid, venue, info, slot, now)
+                market_history(db, cid, venue, info, slot, now)
+            if verdict == 'fragmented':
+                gap = fragments[cid]
+                db.execute('INSERT INTO fragments VALUES (?,?,?,?,?)',
+                           (cid, slot, gap['from'], gap['to'], gap['bps']))
+            if verdict == 'verified':
+                settle(db, cid, samples[cid], slot, now)
         record(db, slot, samples, quotes, now)
     except BaseException:
         db.rollback()
@@ -278,7 +375,7 @@ def publish(db, directory, start, now, *, review):
     end = start+WEEK
     slots = db.execute('SELECT count(at) FROM ticks').fetchone()[0]
     latest = db.execute('SELECT max(slot) FROM ticks WHERE at IS NOT NULL').fetchone()[0]
-    report = dict(version=2, start=start, end=end, at=min(now, end), finished=now >= end,
+    report = dict(version=3, start=start, end=end, at=min(now, end), finished=now >= end,
                   slots=slots, expected=min(WEEK//STEP, 1+(now-start)//STEP),
                   cooldown=[dict(r) for conn in (db, review) for r in
                             conn.execute('SELECT * FROM cooldown WHERE until_at>?', (now,))], series=[])
@@ -299,8 +396,12 @@ def publish(db, directory, start, now, *, review):
                                     WHERE c.cid=? AND c.slot=?''', (key, latest)).fetchone()
         quality = dict(verdict='unverified', at=None, venues={})
         if current:
-            quality.update(verdict=current['verdict'], at=current['at'], venues=json.loads(current['detail']))
+            detail = json.loads(current['detail'])
+            # Do not present an old v2 classification as a fresh v3 reading on upgrade.
+            if all('market' in info for info in detail.values()):
+                quality.update(verdict=current['verdict'], at=current['at'], venues=detail)
         report['series'].append(dict(key=key, count=count, history=history, checked=checked, verified_count=n, verified=verified,
+                                     **diagnostics(review, key, latest, now >= end),
                                      quality=quality, incidents=incident_history(review, key, now, end),
                                      results={str(h): outcomes(review, key, h, now, end) for h in (1, 24)}))
     tmp = directory/'report.tmp'

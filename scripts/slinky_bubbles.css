@@ -17,3 +17,5 @@
 :is(#privateReport,#privateAsset) .private-verdict{color:var(--muted)}
 :is(#privateReport,#privateAsset) .private-verdict[data-checked=verified]{color:#87ebc4}
 :is(#privateReport,#privateAsset) .private-verdict[data-checked=blocked]{color:#ffb1b8}
+#bubbleFields .private-split{position:absolute;left:0;top:50%;transform:translate(-45%,-50%);display:grid;place-items:center;width:clamp(15px,16%,28px);aspect-ratio:1;border:1px solid #efe3ff;border-radius:50%;background:#c59aff;color:#211033;font:800 clamp(12px,12cqi,20px)/1 system-ui;pointer-events:none}
+:is(#privateReport,#privateAsset) .private-fragment{display:inline-block;margin:5px 0;padding:4px 8px;border:1px solid #966cca;border-radius:7px;background:#281a3a;color:#e3c9ff}

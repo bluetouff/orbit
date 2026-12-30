@@ -1,4 +1,4 @@
-"""Private, offline controls for the v1 to v2 transition and exchange evidence."""
+"""Private, offline controls for the private pilot upgrades and exchange evidence."""
 import datetime as dt
 import gzip
 import json
@@ -10,7 +10,7 @@ from unittest.mock import patch
 import orbit_slinky as pilot
 import orbit_slinky_stats as stats
 import orbit_venues as venues
-from scripts import deploy_slinky as deploy
+from scripts import deploy_slinky as deploy, slinky_report
 
 
 NOW = 1770000000
@@ -181,31 +181,180 @@ class ReviewTests(unittest.TestCase):
             self.assertFalse(self.db.execute('SELECT * FROM cooldown').fetchall())
 
 
+    def test_chronological_partial_reopen_supersedes_title(self):
+        alert = notice('Disabled trading & delayed transfers (TAO)', '')
+        alert['status'] = 'monitoring'
+        alert['incident_updates'] = [
+            dict(created_at=iso(NOW-30), body='Sends and receives for TAO have been re-enabled.'),
+            dict(created_at=iso(NOW-200), body='Trading disabled for TAO. Deposits suspended.'),
+            dict(created_at=iso(NOW-85), body='Trading and staking for TAO have been re-enabled. Sends remain disabled.')]
+        d = feed()
+        d['CoinbaseStatus']['incidents'] = [alert]
+        d['/products'][0]['limit_only'] = True
+        d['/api/v2/currencies/'][0]['deposit'] = 'Disabled'
+        s = self.put(0, d)
+        a = s['quality']['venues']['Coinbase']
+        self.assertNotIn('halted', a['flags'])
+        self.assertNotIn('transfers', a['flags'])
+        self.assertIn('monitoring', a['flags'])
+        self.assertEqual(s['quality']['verdict'], 'fragmented')
+        self.assertEqual((a['market'], a['mode']), ('restricted', 'limit_only'))
+        self.assertEqual(s['reopenings'][0]['announced'], NOW-85)
+        self.assertEqual(s['reopenings'][0]['status'], 'pending')
+        self.assertFalse(s['verified'])
+        alert['incident_updates'].pop(0)
+        flags, resumed = venues.notice_state(alert['name'], alert['incident_updates'], NOW-300, NOW)
+        self.assertEqual(flags, ['transfers'])
+        self.assertEqual(resumed, NOW-85)
+        alert['incident_updates'].append(dict(created_at=iso(NOW+1), body='Trading resumed.'))
+        self.assertIsNone(venues.notices(d['CoinbaseStatus'], 'Coinbase', NOW))
+
+    def test_announcement_cannot_override_exchange_or_create_a_trade(self):
+        d = feed()
+        d['CoinbaseStatus']['incidents'] = [notice('TAO trading halted', 'Trading resumed.')]
+        d['/products'][0]['trading_disabled'] = True
+        s = self.put(0, d)
+        self.assertEqual(s['quality']['venues']['Coinbase']['market'], 'halted')
+        self.assertFalse(s['reopenings'])
+        d['/products'][0]['trading_disabled'] = False
+        d['Coinbase'][0]['time'] = iso(NOW-350)
+        self.assertFalse(self.put(1, d)['reopenings'])
+        self.assertEqual(venues.notice_state('Trading suspended', [dict(body='Trading has not resumed.')],
+                                              NOW-1, NOW), (['halted'], None))
+        self.assertEqual(venues.notice_state('Trading suspended', [dict(body='Trading will resume soon.')],
+                                              NOW-1, NOW), (['halted'], None))
+
+    def test_transitions_reopening_recovery_and_missed_slot(self):
+        d = feed()
+        d['/products'][0]['trading_disabled'] = True
+        self.put(0, d)
+        self.assertFalse(self.put(1, {})['reopenings'])
+        self.assertFalse(self.put(2, with_sample=False)['reopenings'])
+        d = feed(NOW+900)
+        d['/products'][0]['limit_only'] = True
+        s = self.put(3, d)
+        self.assertEqual(s['quality']['verdict'], 'fragmented')
+        self.assertEqual(s['fragmentation']['current']['bps'], 20)
+        self.assertEqual(s['verified_count'], 0)
+        self.assertEqual(s['reopenings'][0]['detected'], NOW+900)
+        s = self.put(4, price='100.01')
+        self.assertEqual(s['verified'][0]['baseline'], 0)
+        self.assertIsNone(s['fragmentation']['current'])
+        self.assertEqual([x['market'] for x in s['transitions'] if x['venue']=='Coinbase'],
+                         ['operational', 'restricted', 'operational', 'unknown', 'halted'])
+        self.assertIsNone(self.put(6, price='100.01')['reopenings'][0]['seconds'])
+        self.put(7, price='100.10')
+        self.assertIsNone(self.put(8, price='100.01')['reopenings'][0]['seconds'])
+        s = self.put(9, price='100.02')
+        self.assertEqual(s['reopenings'][0]['seconds'], 1800)
+        self.assertEqual(s['reopenings'][0]['status'], 'normalized')
+        self.assertEqual(len(s['reopenings']), 1)
+        self.assertEqual(s['fragmentation']['count'], 1)
+        self.assertEqual(s['results']['1']['all']['episodes'], 0)
+
+    def test_summary_does_not_treat_missing_as_healthy(self):
+        d = feed()
+        d['Coinbase'][0].update(price='99')
+        self.put(0, d)
+        self.put(1, with_sample=False)
+        r = json.loads((self.root/'report.json').read_text())
+        text = slinky_report.summary(r)
+        self.assertIn('prix absent des transactions ×1', text)
+        self.assertIn('sans relevé', text)
+        self.assertIn('transaction non vérifiée', text)
+        self.assertNotIn('None', text)
+        r['series'][4]['rejections'][0]['reason'] = 'untrusted'
+        with self.assertRaises(KeyError):
+            slinky_report.summary(r)
+
+    def test_new_halt_interrupts_recovery_and_study_censors_pending(self):
+        d = feed()
+        d['/api/v2/markets/'][0]['trading'] = 'Disabled'
+        self.put(0, d)
+        self.put(1)
+        s = self.put(2, d)
+        self.assertEqual(s['reopenings'][0]['status'], 'interrupted')
+        self.put(3)
+        out = stats.publish(self.db, self.root, NOW, NOW+stats.WEEK, review=self.audit)
+        self.assertEqual([r['status'] for r in out['series'][4]['reopenings']], ['censored', 'interrupted'])
+        self.assertEqual(out['version'], 3)
+
+    def test_rejection_causes_exclude_absence_and_cover_previous_checks(self):
+        d = feed()
+        d['Coinbase'][0]['price'] = '101'
+        s = self.put(0, d)
+        self.assertEqual(s['rejections'], [dict(venue='Coinbase',reason='no_price',count=1,at=NOW)])
+        # Simulate the recorded shape of a v2 check. No invention of a more specific cause.
+        legacy = {venue:dict(flags=['unmatched'] if venue=='Coinbase' else [], last=NOW, matched=None,
+                             notices=[]) for venue in venues.PAGES}
+        with self.audit:
+            self.audit.execute("UPDATE checks SET detail=? WHERE cid=?", (json.dumps(legacy), CID))
+        s = stats.publish(self.db, self.root, NOW, NOW+1, review=self.audit)['series'][4]
+        self.assertEqual(s['quality']['verdict'], 'unverified')
+        self.assertEqual(s['rejections'][0]['reason'], 'unmatched')
+        s = self.put(1, with_sample=False)
+        self.assertEqual(s['quality']['verdict'], 'missing')
+        self.assertEqual(s['quality']['venues']['Bitstamp']['evidence'], 'not_checked')
+        self.assertEqual(len(s['rejections']), 1)
+        d = feed(NOW+600)
+        d['Bitstamp'][0]['date'] = str(NOW+539)
+        s = self.put(2, d)
+        self.assertIn('outside_window', {x['reason'] for x in s['rejections']})
+
+    def test_no_fragment_without_compatible_fresh_trades(self):
+        for i, bad in enumerate(('no_price','timing','halt','feed','small','missing')):
+            at = NOW+i*300
+            price = '100.09' if bad == 'small' else '105.00'
+            d = feed(at, price)
+            d['/api/v2/currencies/'][0]['withdrawal'] = 'Disabled'
+            if bad == 'no_price':
+                d['Coinbase'][0]['price'] = '200'
+            if bad == 'timing':
+                d['Coinbase'][0]['time'] = iso(at-64)
+            if bad == 'halt':
+                d['/products'][0]['trading_disabled'] = True
+            if bad == 'feed':
+                d.pop('BitstampStatus')
+            s = self.put(i, d, price=price, with_sample=bad!='missing')
+            self.assertEqual(s['fragmentation']['count'], 0, bad)
+            self.assertFalse(s['verified'])
+        d = feed(NOW+1800)
+        d['/api/v2/currencies/'][0]['withdrawal'] = 'Disabled'
+        s = self.put(6, d)
+        self.assertEqual(s['fragmentation']['count'], 1)
+        self.assertFalse(s['verified'])
+
+
 class UpgradeTests(unittest.TestCase):
     def test_checked_upgrade_and_rollback(self):
         deadline = dt.datetime.fromtimestamp(NOW+stats.WEEK, dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
         status = f'Private study slots=25 comparisons=40 seen CEX/CEX=5/5 CEX/DEX=2/2 ends={deadline}'
-        for mode in ('ok', 'changed', 'failure', 'reduced', 'deadline', 'repeated'):
+        for mode in ('ok', 'changed', 'failure', 'reduced', 'deadline', 'repeated', 'v2', 'lost_verified'):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp).resolve()
-                files = {root/'orbit_slinky.py': b'v2\n', root/'orbit_venues.py': b'new\n', root/deploy.UNIT:b'v1\n'}
+                from_v2 = mode in ('v2', 'lost_verified')
+                files = {root/'orbit_slinky.py': b'v3\n', root/'orbit_venues.py': b'new\n', root/deploy.UNIT:b'v1\n'}
                 for path, data in files.items():
                     if mode == 'repeated':
                         path.write_bytes(data)
-                    elif path.name != 'orbit_venues.py':
+                    elif from_v2 or path.name != 'orbit_venues.py':
                         path.write_bytes(b'changed' if mode=='changed' else b'v1\n')
                 (root/'slinky').write_bytes(b'trusted')
                 state = {'ActiveState':'active','UnitFileState':'enabled','StatusText':status}
                 if mode == 'repeated':
+                    state['StatusText'] += ' v3 verified=1'
+                if from_v2:
                     state['StatusText'] += ' v2 verified=1'
                 def systemctl(action, unit):
                     if action == 'start':
-                        if not (root/'orbit_venues.py').exists():
-                            state['StatusText'] = status
+                        if (root/'orbit_slinky.py').read_bytes() == b'v1\n':
+                            state['StatusText'] = status+(' v2 verified=1' if from_v2 else '')
                         elif mode == 'failure':
                             raise ValueError('startup')
                         else:
-                            state['StatusText'] = status+' v2 verified=1'
+                            state['StatusText'] = status+' v3 verified=1'
+                            if mode == 'lost_verified':
+                                state['StatusText'] = status+' v3 verified=0'
                             if mode == 'reduced':
                                 state['StatusText'] = state['StatusText'].replace('=40 ', '=0 ')
                             if mode == 'deadline':
@@ -217,14 +366,14 @@ class UpgradeTests(unittest.TestCase):
                         patch.object(deploy.time,'time',return_value=NOW+100), \
                         patch.object(deploy,'property_value',side_effect=lambda u,k:state[k]), \
                         patch.object(deploy,'systemctl',side_effect=systemctl) as ctl:
-                    if mode in ('ok', 'repeated'):
+                    if mode in ('ok', 'repeated', 'v2'):
                         deploy.upgrade(files)
-                        self.assertEqual((root/'orbit_slinky.py').read_bytes(), b'v2\n')
+                        self.assertEqual((root/'orbit_slinky.py').read_bytes(), b'v3\n')
                         self.assertEqual(ctl.call_count, 0 if mode == 'repeated' else 2)
                     else:
                         with self.assertRaises(ValueError):
                             deploy.upgrade(files)
-                        self.assertFalse((root/'orbit_venues.py').exists())
+                        self.assertEqual((root/'orbit_venues.py').exists(), from_v2)
                         if mode != 'changed':
                             self.assertEqual((root/'orbit_slinky.py').read_bytes(), b'v1\n')
                         else:

@@ -223,26 +223,32 @@ def audit(db, review, slot, samples, quotes, end):
     def get(source, path):
         return fetch(review, source, path)
 
-    checks, verified = {}, {}
+    checks, verified, fragments = {}, {}, {}
     observed = {row[0] for row in db.execute('SELECT series FROM gaps WHERE slot=?', (slot,))}
     controls = venues.controls(get)
     for cid, sources in controls.items():
         sample = samples.get(cid) if cid in observed else None
         verdict, match = venues.check(cid, sample, sources, get)
         if match:
-            prev = review.execute('SELECT last FROM gaps WHERE series=? ORDER BY slot DESC LIMIT 1', (cid,)).fetchone()
-            if prev and match['from'] <= prev['last']:
+            prev = review.execute("""SELECT max(last) FROM (
+                SELECT (SELECT last FROM gaps WHERE series=? ORDER BY slot DESC LIMIT 1) AS last
+                UNION ALL SELECT (SELECT last FROM fragments WHERE cid=? ORDER BY slot DESC LIMIT 1)
+            )""", (cid, cid)).fetchone()[0]
+            if prev is not None and match['from'] <= prev:
                 verdict = 'reused'
-            else:
+            elif verdict == 'fragmented':
+                fragments[cid] = match
+            elif verdict == 'verified':
                 verified[cid] = match
         checks[cid] = verdict, sources
     at = int(time.time())
     if at < end:
-        for cid in list(verified):
-            if verified[cid]['from'] < at-spreads.MAX_AGE:
-                del verified[cid]
-                checks[cid] = 'unaligned', controls[cid]
-        stats.review_slot(review, slot, checks, verified, quotes, at, observed)
+        for group in (verified, fragments):
+            for cid in list(group):
+                if group[cid]['from'] < at-spreads.MAX_AGE:
+                    del group[cid]
+                    checks[cid] = 'expired', controls[cid]
+        stats.review_slot(review, slot, checks, verified, quotes, at, observed, fragments)
 
 
 def dex(db, slot):
@@ -296,9 +302,9 @@ def status_line(report):
     deadline = dt.datetime.fromtimestamp(report['end'], dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     line = (f"Private study slots={report['slots']} comparisons={total} "
             f"seen CEX/CEX={cex}/5 CEX/DEX={len(seen)-cex}/2 ends={deadline}")
-    if report.get('version') == 2:
+    if report.get('version') == 3:
         checked = sum(row['verified_count'] for row in report['series'])
-        line += f" v2 verified={checked}"
+        line += f" v3 verified={checked}"
     return line
 
 
