@@ -29,6 +29,7 @@ jobs:
       - run: node --check web/observatory.js
       - run: node --check web/bubbles.js
       - run: node --check scripts/slinky_bubbles.js
+      - run: node --check scripts/slinky_tao.js
       - run: systemd-analyze verify deploy/orbit-slinky.service
       - run: node --test tests/*.test.cjs
       - run: python3 -m unittest discover -s tests -p 'test_*.py'

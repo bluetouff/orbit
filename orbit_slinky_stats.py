@@ -7,6 +7,7 @@ import sqlite3
 import statistics
 
 import orbit_fragmentation as fragmentation
+import orbit_tao as tao
 from orbit_spreads import ASSETS, DAY, MAX_AGE
 
 WEEK = 7*DAY
@@ -214,6 +215,7 @@ def open_review(path, start):
             bps REAL, PRIMARY KEY(cid,slot));
         CREATE INDEX IF NOT EXISTS ongoing ON incidents(cid,venue) WHERE cleared IS NULL;
     """)
+    tao.initialize(review)
     return review
 
 
@@ -384,7 +386,7 @@ def publish(db, directory, start, now, *, review):
     end = start+WEEK
     slots = db.execute('SELECT count(at) FROM ticks').fetchone()[0]
     latest = db.execute('SELECT max(slot) FROM ticks WHERE at IS NOT NULL').fetchone()[0]
-    report = dict(version=5, start=start, end=end, at=min(now, end), finished=now >= end,
+    report = dict(version=6, start=start, end=end, at=min(now, end), finished=now >= end,
                   slots=slots, expected=min(WEEK//STEP, 1+(now-start)//STEP),
                   cooldown=[dict(r) for conn in (db, review) for r in
                             conn.execute('SELECT * FROM cooldown WHERE until_at>?', (now,))], series=[])
@@ -413,6 +415,8 @@ def publish(db, directory, start, now, *, review):
                                      **diagnostics(db, review, key, latest, now, end),
                                      quality=quality, incidents=incident_history(review, key, now, end),
                                      results={str(h): outcomes(review, key, h, now, end) for h in fragmentation.HOURS}))
+        if key == tao.CID:
+            report['series'][-1]['tao'] = tao.summary(review, latest, now)
     tmp = directory/'report.tmp'
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, 'w') as stream:

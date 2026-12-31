@@ -150,7 +150,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_error(404)
             return
         relative = path[4:]
-        if self.slinky and relative in ("/slinky_bubbles.js", "/slinky_bubbles.css"):
+        if self.slinky and relative in ("/slinky_bubbles.js", "/slinky_bubbles.css", "/slinky_tao.js"):
             body = read_regular(Path(__file__).with_name(relative[1:]), 50_000)
             content_type = "text/javascript" if relative.endswith(".js") else "text/css"
         elif relative == "/data.json" or relative.startswith("/logos/"):
@@ -166,6 +166,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             body, content_type = asset
             if self.slinky and relative in ("/", "/index.html"):
                 body = body.replace(b"</head>", b'<link rel="stylesheet" href="slinky_bubbles.css">'
+                                    b'<script src="slinky_tao.js" defer></script>'
                                     b'<script src="slinky_bubbles.js" defer></script></head>', 1)
         if body is None:
             self.send_error(503, "Public source unavailable")

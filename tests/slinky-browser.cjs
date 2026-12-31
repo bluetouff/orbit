@@ -39,11 +39,26 @@ function restored(at){
   return data;
 }
 
+function taoReport(at){
+  const data=restored(at),s=data.series[1];
+  data.version=6;
+  s.key='bittensor';data.series[4].key='ethereum';
+  const pairs=s.verified.map(({slot,at,first,last,low,high,bps})=>({slot,at,first,last,low,high,bps,source:'rescue'}));
+  s.verified=[];s.history=[];s.verified_count=s.count=s.checked=0;
+  s.quality.verdict='missing';
+  for(const v of Object.values(s.quality.venues))Object.assign(v,{last:null,matched:null,evidence:'not_checked'});
+  s.quality.venues.Bitstamp.funding='enabled';
+  s.quality.venues.Coinbase.funding='unknown';
+  s.tao={slot:288,tracked:8,added:2,calls:4,reason:'rescue',anchor:at-900,confirmed:at,
+    seen:{Coinbase:{at:at-10,count:7},Bitstamp:{at:null,count:2}},recent:pairs,history:pairs};
+  return data;
+}
+
 async function main(){
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'orbit-private-'));
   const stamp=new Date().toISOString(),now=Math.floor(Date.now()/1000);
-  const coins=Array.from({length:35},(_,i)=>({id:['bitcoin','ethereum'][i]||'test-'+i,symbol:['btc','eth'][i]||'t'+i,
-    name:['Bitcoin','Ethereum'][i]||'Test '+i,current_price:i+1,market_cap:100000-i,market_cap_rank:i+1,
+  const coins=Array.from({length:35},(_,i)=>({id:['bitcoin','ethereum','bittensor'][i]||'test-'+i,symbol:['btc','eth','tao'][i]||'t'+i,
+    name:['Bitcoin','Ethereum','Bittensor'][i]||'Test '+i,current_price:i+1,market_cap:100000-i,market_cap_rank:i+1,
     last_updated:stamp,total_volume:i+1,...Object.fromEntries(Object.values(C.TF).map(k=>[k,i%7-3]))}));
   const file=path.join(dir,'snapshot.json');
   await fs.writeFile(file,JSON.stringify({snapshot:stamp,coins,status:{coingecko_markets:{ok:true,policy:'demo-250-v1',fetched_at:stamp}}}));
@@ -70,6 +85,24 @@ async function main(){
     const load=async data=>page.locator('#privateReport input').setInputFiles({
       name:'study.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
     await page.locator('#privateStudy').click();
+    const tao=page.locator('.orbit-bubble[data-bubble="bittensor"] .private-recovery');
+    await load(taoReport(now));
+    await tao.waitFor({state:'attached'});
+    assert.equal(await tao.getAttribute('data-stage'),'confirmed');
+    const coverage=page.locator('#privateReport .private-tao');
+    assert.match(await coverage.innerText(),/Avec contrôles directs/);
+    assert.match(await coverage.innerText(),/4\/8 requêtes/);
+    await coverage.locator('summary').click();
+    assert.match(await coverage.innerText(),/Bitstamp · 2\/8/);
+    await page.setViewportSize({width:320,height:680});
+    assert.ok(await coverage.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    for(const mutate of [w=>w.calls=9,w=>w.recent[0].source='__proto__',w=>w.seen.Bitstamp.count=9,
+      w=>w.history[0].first=now-80,w=>w.anchor=now+3,w=>w.anchor=now-901,w=>w.confirmed=now+1,w=>w.added=3]){
+      const bad=taoReport(now);mutate(bad.series[1].tao);await load(bad);
+      await page.getByText('Rapport invalide.').waitFor();
+      assert.equal(await tao.count(),0);
+    }
+    await page.setViewportSize({width:1280,height:840});
     await load(report(now));
     await ring.waitFor({state:'attached'});
     assert.equal(await coin.getAttribute('data-private-gap'),'');
@@ -217,6 +250,10 @@ async function main(){
     await reportView.getByRole('button',{name:'Clear',exact:true}).click();
     await signal.waitFor({state:'detached'});
     assert.equal(await coin.getAttribute('aria-description'),null);
+    await load(taoReport(now-301));
+    await coverage.waitFor();
+    assert.match(await coverage.innerText(),/TAO\/USD coverage/);
+    assert.equal(await tao.count(),0);
     await load(restored(now-301));
     await reportView.locator('.private-checks').waitFor();
     assert.equal(await signal.count(),0);

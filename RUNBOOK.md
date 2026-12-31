@@ -756,7 +756,7 @@ before extraction. The only administrator step installs and starts this study.
 )
 ~~~
 
-For a running v1, v2, v3 or v4 pilot, use the following command at the exact
+For a running v1 through v5 pilot, use the following command at the exact
 new checkout instead of a fresh install.
 
 ~~~sh
@@ -769,7 +769,7 @@ restarts only the private service and checks the deadline, raw counters and exis
 On activation failure it restores the prior modules and starts the old service.
 A repeat at the same revision verifies the installation without restarting.
 No new archive, paid endpoint, additional daemon or public deployment is needed.
-The v5 status preserves the cumulative verified count. A previous v2 verdict
+The v6 status preserves the cumulative verified Slinky count. A previous v2 verdict
 is never presented as a current control. Allow one cycle before checking
 current market states. To see the latest private summary and rejection reasons
 without sending data to a server, run the following in the same checkout.
@@ -796,7 +796,7 @@ web roots and source control. Read the report with
 run `python3 scripts/preview.py --slinky` on your workstation, open
 [the bubble preview](http://127.0.0.1:8767/web/?view=bubbles) and use
 **≠ Fragmentation**. File selection stays in browser memory. The preview
-requires a v5 report. Keep the existing raw study, the review database and
+accepts v5 and v6 reports. Keep the existing raw study, the review database and
 all reports private. Never publish them in the static site or public export.
 
 The original study retains every accepted raw gap. Historical v1 flags are
@@ -816,8 +816,8 @@ source and incident history, including links to the official notices.
 
 ### Reading recovery on private bubbles
 
-The CLI and the local bubble preview read the existing v5 report as-is.
-Updating just these readers requires no service upgrade or restart. Reload
+The CLI and the local bubble preview can still read a v5 report. Only a
+v6 collector can add the TAO follow-up described below. Reload
 the preview and select a recent report. The file is a snapshot, not a live
 connection. Repeat the import to see a later check.
 
@@ -825,17 +825,47 @@ connection. Repeat the import to see a later check.
   reopening enables follow-up for that USD pair. Announcements alone and
   unchecked DEX pairs do not qualify. Existing active alerts take precedence.
 - A question mark indicates missing evidence. The first qualifying cycle
-  shows ½. A check mark requires **two consecutive ordinary verified pairs
+  shows ½. A check mark requires **two consecutive eligible pairs
   strictly below 10 bp** at most 390 seconds apart, with distinct executions
   from the latest observed resumption, transfer restoration or fragmentation
-  onset onward. Open service or price clocks prevent confirmation. These
-  checks are stricter than the historical convergence clock, which can run
-  while transfers are restricted.
+  onset onward. Open service restrictions prevent confirmation. The ordinary
+  Slinky path also requires its price clocks to close. Historical price
+  convergence can occur while transfers are still restricted.
 - Gaps in coverage, new restrictions or a spread of 10 bp or more remove
   confirmation. A prior check mark does not establish continued recovery.
   The dated assessment remains in the details after marker expiry. It
   describes observed conditions on Coinbase and Bitstamp, not transfer
   availability elsewhere or a forecast of the asset's return.
+
+### TAO/USD follow-up in v6
+
+The private summary and bubble detail show raw coverage, verified Slinky
+coverage and coverage including direct checks, each over all recorded cycles.
+The source counters start with the first v6 diagnostic. They count cycles
+with a fresh USD update from each venue during the existing Slinky session.
+Two updates in one cycle do not necessarily form a valid pair. The age of
+the latest unrestricted comparison is measured at report time.
+
+- After a recorded incident and the end of observed restrictions, first
+  use verified Slinky pairs. If a Slinky price fails to match, independently
+  compare eligible executions in the already downloaded trade histories.
+  The original rejection remains in the report.
+- If no comparable Slinky sample or trade histories are available, wait
+  15 minutes after the latest restoration, eligible pair or probe. Check
+  Bitstamp first and only request Coinbase if Bitstamp has a usable new
+  trade. After a first reading strictly below 10 bp the next five-minute
+  cycle can check immediately. Confirmation stops probing for that incident.
+- Keep both markets open and unrestricted. Pair by time, independent of price.
+  Discard ambiguous same-second prices, trades older than 300 seconds, mismatches
+  over 60 seconds and repeated executions. A missing input gives no reading.
+- The two venues share a persistent budget of eight extra HTTP attempts
+  per rolling hour, including failures. Provider cooldowns and the original
+  20-second audit deadline apply. No new polling loop or API key is needed.
+- Direct comparisons run after the raw and ordinary review commits. They
+  stay in separate review tables and can confirm TAO recovery alongside a
+  verified Slinky pair. They never enter raw history, verified counts,
+  Slinky convergence times, baselines, rankings or event returns. A dated
+  recovery can therefore coexist with a pending Slinky convergence time.
 
 ### Reading private market states
 
@@ -854,8 +884,8 @@ connection. Repeat the import to see a later check.
   unknown status or missing trade cannot generate this mark. This association
   does not establish a cause or an executable opportunity. Restricted gaps are
   stored separately and never enter ordinary spread statistics.
-- The private upgrade uses the same polling budget and adds no requests or
-  dependencies. No data leaves the pilot through the public release path.
+- The private upgrade keeps the five-minute cadence and adds no dependencies.
+  No data leaves the pilot through the public release path.
 
 ### Orbit Fragmentation
 

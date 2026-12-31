@@ -207,11 +207,18 @@ def tape(venue, rows, at):
     return trades
 
 
-def check(cid, sample, sources, get):
+def trade_window(cid):
+    return 'minute' if ASSETS[cid] in ('BTC', 'ETH', 'SOL') else 'hour'
+
+
+def trade_paths(cid):
     symbol = ASSETS[cid]
-    window = 'minute' if symbol in ('BTC', 'ETH', 'SOL') else 'hour'
-    paths = {'Coinbase': '/products/'+symbol+'-USD/trades?limit=100',
-             'Bitstamp': '/api/v2/transactions/'+symbol.lower()+'usd/?time='+window}
+    return {'Coinbase': '/products/'+symbol+'-USD/trades?limit=100',
+            'Bitstamp': '/api/v2/transactions/'+symbol.lower()+'usd/?time='+trade_window(cid)}
+
+
+def check(cid, sample, sources, get, *, tapes=None):
+    paths = trade_paths(cid)
     observed = sample.get('observed', {}) if sample else {}
     for venue, info in sources.items():
         # Keep checking the last trade of a halted asset even if the raw feed went silent.
@@ -219,6 +226,8 @@ def check(cid, sample, sources, get):
             continue
         payload = get(venue, paths[venue])
         trades = tape(venue, payload, int(time.time()))
+        if tapes is not None:
+            tapes[venue] = trades
         if trades is None:
             info['evidence'] = 'unavailable' if payload is None else 'invalid'
             if 'unknown' not in info['flags']:
@@ -228,7 +237,7 @@ def check(cid, sample, sources, get):
         info['last'] = last
         info['evidence'] = 'latest' if last else 'empty'
         if not last or last < int(time.time())-MAX_AGE:
-            reason = 'stale' if last or (venue == 'Bitstamp' and window == 'hour') else 'unknown'
+            reason = 'stale' if last or (venue == 'Bitstamp' and trade_window(cid) == 'hour') else 'unknown'
             if reason not in info['flags']:
                 info['flags'].append(reason)
         if venue in observed:

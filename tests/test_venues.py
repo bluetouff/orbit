@@ -47,7 +47,7 @@ def sample(at, price='100.20'):
     return pilot.cex(rows, at)
 
 
-class ReviewTests(unittest.TestCase):
+class ReviewFixture(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -57,7 +57,7 @@ class ReviewTests(unittest.TestCase):
         self.addCleanup(self.db.close)
         self.addCleanup(self.audit.close)
 
-    def put(self, slot, data=None, price='100.20', market=100, legacy=False, with_sample=True):
+    def put(self, slot, data=None, price='100.20', market=100, legacy=False, with_sample=True, seen=None):
         at = NOW+slot*300
         rows = sample(at, price) if with_sample else {}
         quotes = {CID: (at, market, at, 100, 1.5, 2)} if market else {}
@@ -69,9 +69,17 @@ class ReviewTests(unittest.TestCase):
             data = feed(at, price)
         with patch.object(pilot.time, 'time', return_value=at), \
                 patch.object(pilot, 'fetch', side_effect=lambda db, v, path: data.get(path, data.get(v))):
-            pilot.audit(self.db, self.audit, slot, rows, quotes, NOW+stats.WEEK)
+            pilot.audit(self.db, self.audit, slot, rows, quotes, NOW+stats.WEEK, seen)
         return stats.publish(self.db, self.root, NOW, at, review=self.audit)['series'][4]
 
+    def restricted(self, slot, price='100.20', *, halted=False):
+        d = feed(NOW+slot*300, price)
+        d['/api/v2/currencies/'][0]['withdrawal'] = 'Disabled'
+        d['/products'][0]['trading_disabled'] = halted
+        return self.put(slot, d, price=price)
+
+
+class ReviewTests(ReviewFixture):
     def test_frozen_coinbase_and_disabled_transfers_preserve_raw(self):
         data = feed(price='107.70')
         data['Coinbase'][0]['time'] = iso(NOW-9*3600)
@@ -278,7 +286,7 @@ class ReviewTests(unittest.TestCase):
         self.put(3)
         out = stats.publish(self.db, self.root, NOW, NOW+stats.WEEK, review=self.audit)
         self.assertEqual([r['status'] for r in out['series'][4]['reopenings']], ['censored', 'interrupted'])
-        self.assertEqual(out['version'], 5)
+        self.assertEqual(out['version'], 6)
 
     def test_rejection_causes_exclude_absence_and_cover_previous_checks(self):
         d = feed()
@@ -324,12 +332,6 @@ class ReviewTests(unittest.TestCase):
         s = self.put(6, d)
         self.assertEqual(s['fragmentation']['count'], 1)
         self.assertFalse(s['verified'])
-
-    def restricted(self, slot, price='100.20', *, halted=False):
-        d = feed(NOW+slot*300, price)
-        d['/api/v2/currencies/'][0]['withdrawal'] = 'Disabled'
-        d['/products'][0]['trading_disabled'] = halted
-        return self.put(slot, d, price=price)
 
     def test_return_needs_new_ordinary_pairs_after_transfer_restoration(self):
         state = slinky_report.recovery
@@ -563,21 +565,22 @@ class UpgradeTests(unittest.TestCase):
     def test_checked_upgrade_and_rollback(self):
         deadline = dt.datetime.fromtimestamp(NOW+stats.WEEK, dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
         status = f'Private study slots=25 comparisons=40 seen CEX/CEX=5/5 CEX/DEX=2/2 ends={deadline}'
-        for mode in ('ok', 'changed', 'failure', 'reduced', 'deadline', 'repeated', 'v2', 'v3', 'v4', 'lost_verified'):
+        for mode in ('ok', 'changed', 'failure', 'reduced', 'deadline', 'repeated', 'v2', 'v3', 'v4', 'v5', 'lost_verified'):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as temp:
                 root = Path(temp).resolve()
-                prior = mode[1:] if mode in ('v2', 'v3', 'v4') else '4' if mode == 'lost_verified' else None
-                files = {root/'orbit_slinky.py': b'v5\n', root/'orbit_venues.py': b'new\n',
-                         root/'orbit_fragmentation.py': b'module\n', root/deploy.UNIT:b'v1\n'}
+                prior = mode[1:] if mode in ('v2', 'v3', 'v4', 'v5') else '5' if mode == 'lost_verified' else None
+                files = {root/'orbit_slinky.py': b'v6\n', root/'orbit_venues.py': b'new\n',
+                         root/'orbit_fragmentation.py': b'module\n', root/'orbit_tao.py': b'tao\n', root/deploy.UNIT:b'v1\n'}
                 for path, data in files.items():
                     if mode == 'repeated':
                         path.write_bytes(data)
-                    elif prior == '4' or path.name != 'orbit_fragmentation.py' and (prior or path.name != 'orbit_venues.py'):
+                    elif path.name != 'orbit_tao.py' and (prior in ('4', '5') or
+                            path.name != 'orbit_fragmentation.py' and (prior or path.name != 'orbit_venues.py')):
                         path.write_bytes(b'changed' if mode=='changed' else b'v1\n')
                 (root/'slinky').write_bytes(b'trusted')
                 state = {'ActiveState':'active','UnitFileState':'enabled','StatusText':status}
                 if mode == 'repeated':
-                    state['StatusText'] += ' v5 verified=1'
+                    state['StatusText'] += ' v6 verified=1'
                 if prior:
                     state['StatusText'] += f' v{prior} verified=1'
                 def systemctl(action, unit):
@@ -587,9 +590,9 @@ class UpgradeTests(unittest.TestCase):
                         elif mode == 'failure':
                             raise ValueError('startup')
                         else:
-                            state['StatusText'] = status+' v5 verified=1'
+                            state['StatusText'] = status+' v6 verified=1'
                             if mode == 'lost_verified':
-                                state['StatusText'] = status+' v5 verified=0'
+                                state['StatusText'] = status+' v6 verified=0'
                             if mode == 'reduced':
                                 state['StatusText'] = state['StatusText'].replace('=40 ', '=0 ')
                             if mode == 'deadline':
@@ -601,15 +604,16 @@ class UpgradeTests(unittest.TestCase):
                         patch.object(deploy.time,'time',return_value=NOW+100), \
                         patch.object(deploy,'property_value',side_effect=lambda u,k:state[k]), \
                         patch.object(deploy,'systemctl',side_effect=systemctl) as ctl:
-                    if mode in ('ok', 'repeated', 'v2', 'v3', 'v4'):
+                    if mode in ('ok', 'repeated', 'v2', 'v3', 'v4', 'v5'):
                         deploy.upgrade(files)
-                        self.assertEqual((root/'orbit_slinky.py').read_bytes(), b'v5\n')
+                        self.assertEqual((root/'orbit_slinky.py').read_bytes(), b'v6\n')
                         self.assertEqual(ctl.call_count, 0 if mode == 'repeated' else 2)
                     else:
                         with self.assertRaises(ValueError):
                             deploy.upgrade(files)
                         self.assertEqual((root/'orbit_venues.py').exists(), bool(prior))
-                        self.assertEqual((root/'orbit_fragmentation.py').exists(), prior == '4')
+                        self.assertEqual((root/'orbit_fragmentation.py').exists(), prior in ('4', '5'))
+                        self.assertFalse((root/'orbit_tao.py').exists())
                         if mode != 'changed':
                             self.assertEqual((root/'orbit_slinky.py').read_bytes(), b'v1\n')
                         else:

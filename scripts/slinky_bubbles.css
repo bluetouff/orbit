@@ -108,3 +108,9 @@
   .private-progress div+div{border-left:1px solid #ffffff20;padding-left:12px}
 }
 .private-venues{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));margin:6px 0;font-size:13px;line-height:1.45}
+.private-tao{margin:10px 0;padding:10px 12px;border:1px solid #41435c;border-radius:12px;background:#17192e;font-size:13px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.private-tao>b{color:#b4e9fa}
+.private-tao>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:5px 10px;margin:6px 0}
+.private-tao>div>div{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 6px}
+.private-tao small{font-size:12px;color:#c5cbdd}
+.private-tao>div b{color:#eff1ff}

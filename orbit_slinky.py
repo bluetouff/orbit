@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import orbit_spreads as spreads
 import orbit_slinky_stats as stats
 import orbit_venues as venues
+import orbit_tao as tao
 
 STATE = Path('/var/lib/orbit-slinky')
 RUNTIME = Path('/run/orbit-slinky')
@@ -42,12 +43,16 @@ def compare(cid, rows, at):
     return next(iter(feed[cid]['samples']), None)
 
 
-def cex(text, now):
+def cex(text, now, tao_seen=None):
     rows = list(spreads.metrics(text))
     results = {}
     for cid, symbol in spreads.ASSETS.items():
         valid = [item for base, item in rows if base == symbol and item[0] == 'USD'
                  and item[1] in ('Coinbase', 'Bitstamp')]
+        if cid == tao.CID and tao_seen is not None:
+            for _, venue, price, stamp in valid:
+                if 0 < price < 1e15 and now-spreads.MAX_AGE <= stamp <= now:
+                    tao_seen[venue] = max(stamp, tao_seen.get(venue, 0))
         sample = compare(cid, valid, now)
         if sample:
             sample['observed'] = {venue: (price, stamp) for _, venue, price, stamp in valid
@@ -70,7 +75,7 @@ def reserve(sock):
     return sock.getsockname()[1]
 
 
-def burst(executable, runtime, seconds=35):
+def burst(executable, runtime, seconds=35, *, tao_seen=None):
     """Run the two WS subscriptions only while collecting a batch."""
     with tempfile.TemporaryDirectory(dir=runtime) as work, socket.socket() as guard:
         # Keep the optional market map client local with no blockchain connection.
@@ -98,7 +103,7 @@ def burst(executable, runtime, seconds=35):
                         response = conn.getresponse()
                         raw = response.read(2_000_001)
                         if response.status == 200 and len(raw) <= 2_000_000 and proc.poll() is None:
-                            results.update(cex(raw.decode(), int(time.time())))
+                            results.update(cex(raw.decode(), int(time.time()), tao_seen))
                             if len(results) == len(spreads.ASSETS):
                                 break
                     except (OSError, http.client.HTTPException, UnicodeError):
@@ -218,17 +223,18 @@ def fetch(db, source, path):
     return None
 
 
-def audit(db, review, slot, samples, quotes, end):
+def audit(db, review, slot, samples, quotes, end, tao_seen=None):
     """Run after the raw commit. No additional polling of the market collector."""
     def get(source, path):
         return fetch(review, source, path)
 
     checks, verified, fragments, price_only = {}, {}, {}, {}
+    tapes = {}
     observed = {row[0] for row in db.execute('SELECT series FROM gaps WHERE slot=?', (slot,))}
     controls = venues.controls(get)
     for cid, sources in controls.items():
         sample = samples.get(cid) if cid in observed else None
-        verdict, match = venues.check(cid, sample, sources, get)
+        verdict, match = venues.check(cid, sample, sources, get, tapes=tapes if cid == tao.CID else None)
         if match:
             prev = review.execute("""SELECT max(last) FROM (
                 SELECT (SELECT last FROM gaps WHERE series=? ORDER BY slot DESC LIMIT 1) AS last
@@ -252,6 +258,10 @@ def audit(db, review, slot, samples, quotes, end):
                     del group[cid]
                     checks[cid] = 'expired', controls[cid]
         stats.review_slot(review, slot, checks, verified, quotes, at, observed, fragments, price_only)
+        # Optional work runs only after both commits, inside the original audit deadline.
+        if tao.CID in checks:
+            tao.follow(review, slot, tao_seen or {}, *checks[tao.CID], tapes, get, end,
+                       stats.GAP_THRESHOLD, stats.STEP)
 
 
 def dex(db, slot):
@@ -305,9 +315,9 @@ def status_line(report):
     deadline = dt.datetime.fromtimestamp(report['end'], dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     line = (f"Private study slots={report['slots']} comparisons={total} "
             f"seen CEX/CEX={cex}/5 CEX/DEX={len(seen)-cex}/2 ends={deadline}")
-    if report.get('version') == 5:
+    if report.get('version') == 6:
         checked = sum(row['verified_count'] for row in report['series'])
-        line += f" v5 verified={checked}"
+        line += f" v6 verified={checked}"
     return line
 
 
@@ -329,10 +339,10 @@ def run():
         if slot < 0:
             raise ValueError('Clock before study')
         if end-now >= 10 and stats.reserve(db, slot):
-            samples, quotes = {}, {}
+            samples, quotes, tao_seen = {}, {}, {}
             signal.alarm(min(65, end-now))
             try:
-                samples = burst(Path(__file__).with_name('slinky'), RUNTIME)
+                samples = burst(Path(__file__).with_name('slinky'), RUNTIME, tao_seen=tao_seen)
                 pair = dex(db, slot)
                 quotes = context()
                 if pair:
@@ -346,7 +356,7 @@ def run():
                 stats.record(db, slot, samples, quotes, at, raw=True)
                 signal.alarm(min(20, end-at))
                 try:
-                    audit(db, review, slot, samples, quotes, end)
+                    audit(db, review, slot, samples, quotes, end, tao_seen)
                 except BudgetExpired:
                     review.rollback()
                 finally:

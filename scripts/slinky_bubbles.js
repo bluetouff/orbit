@@ -198,7 +198,7 @@
       s.history[0]?.verdict==='verified'&&s.history[0].bps===row.bps&&s.history[0].slot===row.slot);
   }
   function validate(r){
-    if(r?.version!==5||!int(r.start)||!int(r.at)||r.at>Math.floor(Date.now()/1000)||r.end!==r.start+604800||
+    if(![5,6].includes(r?.version)||!int(r.start)||!int(r.at)||r.at>Math.floor(Date.now()/1000)||r.end!==r.start+604800||
         r.start>r.at||r.at>r.end||r.finished!==(r.at===r.end)||!int(r.slots)||!int(r.expected)||
         r.slots>r.expected||r.expected>2016||!Array.isArray(r.series)||r.series.length!==7||
         new Set(r.series.map(s=>s.key)).size!==7)return false;
@@ -206,7 +206,7 @@
       if(typeof s.key!=='string'||!Object.hasOwn(names,s.key)||!int(s.count)||s.count>r.slots||
           !Array.isArray(s.history)||s.history.length!==Math.min(24,s.count)||
           !int(s.checked)||s.checked>s.count||!int(s.verified_count)||s.verified_count>s.checked||!Array.isArray(s.verified)||
-          s.verified.length!==Math.min(24,s.verified_count)||!validateQuality(s,r)||!validStudy(s,r))return false;
+          s.verified.length!==Math.min(24,s.verified_count)||!validateQuality(s,r)||!validStudy(s,r)||!OrbitTao.valid(s,r))return false;
       const pair=s.key.startsWith('dex:')?['Binance',s.key==='dex:ethereum'?'Uniswap V4':'Uniswap V3']:venues;
       let before=r.at+1;
       for(const row of s.history){
@@ -247,6 +247,8 @@
     if(clocks.transfers.some(pending)||issues.some(k=>['transfers','deposit','withdrawal'].includes(k)))return 'transfers';
     if(!q.at||issues.includes('unknown')||issues.includes('incident'))return 'unknown';
     if(issues.includes('monitoring'))return 'watch';
+    const direct=OrbitTao.stage(s.tao);
+    if(direct&&issues.every(x=>x==='unmatched'))return direct;
     if(q.verdict!=='verified')return 'missing';
     const since=Math.max(...observed.map(x=>x.venue==='pair'?x.start:x.end),...s.reopenings.map(x=>x.detected));
     const [current,prev]=s.verified;
@@ -271,9 +273,11 @@
         const orange=q.verdict==='verified'&&row?.unusual&&now-row.first<=300;
         const fragment=s.fragmentation.current;
         const split=fragment&&now-fragment.first<=300;
-        const stage=!split&&!orange&&!red&&!violet&&(q.verdict!=='verified'||now-row.first<=300)?recovery(s):null;
+        const direct=OrbitTao.stage(s.tao);
+        const fresh=direct?now-s.tao.recent[0].first<=300:q.verdict!=='verified'||now-row.first<=300;
+        const stage=!split&&!orange&&!red&&!violet&&fresh?recovery(s):null;
         if(!orange&&!red&&!violet&&!split&&!stage)continue;
-        const text=stage?stageLabel(stage):orange?'CEX/CEX '+decimal(row.bps)+tr(' pb',' bp'):[...issues].map(msg).join(' · ');
+        const text=stage?stageLabel(stage)+(direct?' · direct':''):orange?'CEX/CEX '+decimal(row.bps)+tr(' pb',' bp'):[...issues].map(msg).join(' · ');
         const premium=split?s.history[0].high+' +'+decimal(fragment.bps/100,3)+'%':'';
         active.set(s.key,{red,violet,orange,split,premium,stage,bps:split?fragment.bps:0,
           text:split?msg('fragmented')+' · '+premium+' · '+text:text});
@@ -498,7 +502,8 @@
     const card=panel('private-checks'),tag=panel('private-stage','b');
     card.dataset.stage=stage;
     tag.textContent=stages[stage][2]+' '+stageLabel(stage);
-    card.append(tag,node('small',tr('Suivi de l’incident','Incident follow-up')));
+    card.append(tag,node('small',OrbitTao.stage(s.tao)?tr('Avec contrôle direct','Includes direct check'):
+      tr('Suivi de l’incident','Incident follow-up')));
     const clocks=s.fragmentation.clocks;
     const progress=panel('private-progress');
     for(const key of ['trading','transfers']){
@@ -516,9 +521,9 @@
     price.append(node('small',tr('Prix après reprise','Post-recovery prices')),node('b',count));
     progress.append(price);card.append(progress);
     const pair=s.history.find(x=>['verified','fragmented','price_only'].includes(x.verdict));
-    card.append(node('small',pair?tr('Dernière comparaison','Last comparison')+' · '+instant(pair.at)+
+    card.append(node('small',pair?tr('Dernière comparaison Slinky','Last Slinky comparison')+' · '+instant(pair.at)+
       ' · '+pair.bps.toLocaleString(locale(),{maximumFractionDigits:5})+tr(' pb',' bp')+' · '+msg(pair.verdict):
-      tr('Aucune comparaison confirmée dans les relevés récents','No confirmed comparison in recent samples')));
+      tr('Aucune comparaison Slinky confirmée dans les relevés récents','No confirmed Slinky comparison in recent samples')));
     card.append(node('small',tr('Après la levée des restrictions observées, deux cycles vérifiés de suite sous 0,10 % sont nécessaires.',
       'After observed restrictions clear, two consecutive verified readings below 0.10% are required.')));
     section.append(card);
@@ -527,16 +532,17 @@
   function detail(section,s){
     const q=s.quality;
     const coverage=s.checked?tr('Historique vérifié ','Verified history ')+s.verified_count+'/'+s.checked:tr('Aucun relevé contrôlé','No samples checked');
-    const badge=node('strong',msg(q.verdict)+' · '+coverage);
+    const badge=node('strong',(s.tao?'Slinky · ':'')+msg(q.verdict)+' · '+coverage);
     badge.className='private-verdict';badge.dataset.checked=q.verdict;section.append(badge);
     if(s.count>s.checked)section.append(node('p',(s.count-s.checked)+tr(' relevés bruts hors contrôle',' unchecked raw samples')));
     if(q.at)section.append(node('p',tr('Contrôle du ','Checked ')+instant(q.at)));
     recoveryPanel(section,s);
+    OrbitTao.render(section,s,report,{node,tr,instant,elapsed});
     const checks=panel('private-venues');
     for(const name of q.at?venues:[]){
       const v=q.venues[name],line=node('p');
       line.append(node('b',name),' · '+msg(v.market)+(v.mode?' · '+msg(v.mode):''),
-        node('br'),msg(v.evidence));
+        node('br'),(s.tao?'Slinky · ':'')+msg(v.evidence));
       if(v.last!==null)line.append(node('br'),tr('Dernière transaction ','Last trade ')+instant(v.last)+' ('+(q.at-v.last)+' s)');
       if(v.flags.length)line.append(node('br'),[...new Set(v.flags)].map(msg).join(' · '));
       checks.append(line);
@@ -595,8 +601,8 @@
     guide.textContent=tr('Légende','Legend');
     note.hidden=Boolean(report);guide.setAttribute('aria-expanded',String(!note.hidden));
     showAsset();
-    note.textContent=tr('Le rapport JSON v5 reste dans cet onglet. Orange pour une divergence confirmée, ≠ pour un écart d’au moins 10 pb sous restriction, violet pointillé pour des transferts perturbés et point rouge pour une cotation restreinte ou ancienne. Marqueurs sur les bulles 24 h en direct pendant 5 min au maximum.',
-      'The v5 JSON report stays in this tab. Orange for confirmed divergence, ≠ for a gap of at least 10 bp under restrictions, dashed violet for disrupted transfers and a red dot for restricted or stale trading. Markers on live 24h bubbles for up to 5 min.');
+    note.textContent=tr('Le rapport JSON v5 ou v6 reste dans cet onglet. Orange pour une divergence confirmée, ≠ pour un écart d’au moins 10 pb sous restriction, violet pointillé pour des transferts perturbés et point rouge pour une cotation restreinte ou ancienne. Marqueurs sur les bulles 24 h en direct pendant 5 min au maximum.',
+      'The v5 or v6 JSON report stays in this tab. Orange for confirmed divergence, ≠ for a gap of at least 10 bp under restrictions, dashed violet for disrupted transfers and a red dot for restricted or stale trading. Markers on live 24h bubbles for up to 5 min.');
     note.textContent+=tr(' Après incident, ? indique un contrôle incomplet, ½ un premier écart vérifié sous 10 pb et ✓ deux cycles consécutifs sous ce seuil après reprise.',
       ' After an incident, ? means incomplete checks, ½ one verified reading below 10 bp, and ✓ two consecutive readings below that threshold after recovery.');
     output.replaceChildren();
