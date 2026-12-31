@@ -79,3 +79,32 @@
   .private-event{padding:10px}
   .private-return{grid-template-columns:44px minmax(0,1fr)}
 }
+.private-checks,.private-recovery{--status:#ffcf80;--tint:#30261c}
+:is(.private-checks,.private-recovery)[data-stage=confirmed]{--status:#8af0c6;--tint:#102d29}
+:is(.private-checks,.private-recovery):is([data-stage=unknown],[data-stage=missing]){--status:#cad6f1;--tint:#1d263d}
+#bubbleFields .private-recovery{
+  position:absolute;top:50%;left:0;transform:translate(-28%,-50%);display:flex;align-items:center;
+  justify-content:center;gap:4px;width:clamp(15px,15%,26px);aspect-ratio:1;border:1px solid var(--tint);
+  border-radius:20px;box-shadow:0 1px 5px #090a1670;background:var(--status);color:var(--tint);
+  font:750 13px/1 system-ui;pointer-events:none;white-space:nowrap
+}
+#bubbleFields .private-recovery b{font:inherit;color:inherit}
+#bubbleFields .private-recovery span{display:none}
+@container(min-width:190px){
+  #bubbleFields .orbit-bubble .private-recovery{left:50%;top:6%;transform:translate(-50%,-50%);width:auto;aspect-ratio:auto;padding:5px 9px;font-size:clamp(11px,5.5cqi,16px)}
+  #bubbleFields .orbit-bubble .private-recovery span{display:inline}
+}
+.private-checks{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding:10px 12px;border-radius:12px;background:var(--tint);margin:8px 0;overflow-wrap:anywhere}
+.private-checks small{font-size:12px;color:#c5cbdd;line-height:1.45}
+.private-checks>small:not(:first-of-type){flex-basis:100%}
+.private-stage{font-size:16px;color:var(--status)}
+.private-progress,.private-venues{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:4px 12px}
+.private-progress{flex-basis:100%;margin:3px 0;border-block:1px solid #ffffff20;padding:7px 0}
+.private-progress div{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 8px}
+.private-progress b,.private-venues b{color:#f1f3fc;font-size:13px}
+.private-checks{container-type:inline-size}
+@container(min-width:480px){
+  .private-progress div{display:grid;align-content:start}
+  .private-progress div+div{border-left:1px solid #ffffff20;padding-left:12px}
+}
+.private-venues{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));margin:6px 0;font-size:13px;line-height:1.45}

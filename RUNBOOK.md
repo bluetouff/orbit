@@ -781,7 +781,11 @@ sudo cat /var/lib/orbit-slinky/report.json | python3 -I -B scripts/slinky_report
 Rejections are counted by cause and venue. Several causes can describe a single
 sample. A missing raw pair is outside this denominator. The v2 checks retain
 their recorded reasons, even when the new breakdown is more specific.
-A missing trade timestamp means the execution was not verified.
+The CLI and bubble detail distinguish trades not requested (no comparable
+Slinky pair and no alert), unavailable or invalid feeds, empty trade windows,
+stale executions, and prices missing or outside the matching window. The
+last comparison is dated and taken from the latest 24 raw samples. It can
+predate the current check. None of these diagnostics triggers another request.
 
 Stop early with `sudo systemctl disable --now orbit-slinky.service`. The first
 start fixes the end time 168 hours later. Reboots and reactivation keep that
@@ -809,6 +813,29 @@ A dashed violet outline indicates a transfer disruption and a red dot signals
 a trading restriction or stale quote. Marks expire within five minutes and
 never appear during replay. The asset dialog shows the age at the check,
 source and incident history, including links to the official notices.
+
+### Reading recovery on private bubbles
+
+The CLI and the local bubble preview read the existing v5 report as-is.
+Updating just these readers requires no service upgrade or restart. Reload
+the preview and select a recent report. The file is a snapshot, not a live
+connection. Repeat the import to see a later check.
+
+- An observed halt, transfer interruption, fragmentation or confirmed
+  reopening enables follow-up for that USD pair. Announcements alone and
+  unchecked DEX pairs do not qualify. Existing active alerts take precedence.
+- A question mark indicates missing evidence. The first qualifying cycle
+  shows ½. A check mark requires **two consecutive ordinary verified pairs
+  strictly below 10 bp** at most 390 seconds apart, with distinct executions
+  from the latest observed resumption, transfer restoration or fragmentation
+  onset onward. Open service or price clocks prevent confirmation. These
+  checks are stricter than the historical convergence clock, which can run
+  while transfers are restricted.
+- Gaps in coverage, new restrictions or a spread of 10 bp or more remove
+  confirmation. A prior check mark does not establish continued recovery.
+  The dated assessment remains in the details after marker expiry. It
+  describes observed conditions on Coinbase and Bitstamp, not transfer
+  availability elsewhere or a forecast of the asset's return.
 
 ### Reading private market states
 

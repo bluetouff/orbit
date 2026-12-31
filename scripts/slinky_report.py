@@ -18,10 +18,68 @@ LABELS = {
     'cancel_only': 'annulations seules', 'auction_mode': 'enchères', 'no_price': 'prix absent des transactions',
     'outside_window': 'prix hors fenêtre de 60 s', 'later_only': 'prix observé après réception',
     'invalid': 'réponse invalide', 'unavailable': 'flux indisponible', 'empty': 'aucune transaction',
+    'not_checked': 'contrôle non lancé, aucune paire Slinky comparable',
+    'matched': 'prix retrouvé', 'latest': 'transactions consultées',
     'halt': 'Cotation suspendue', 'resume': 'Reprise confirmée', 'split': 'Début de fragmentation',
     'lock': 'Transferts perturbés', 'restore': 'Transferts rétablis', 'converged': 'Prix rapprochés',
     'pending': 'en attente', 'censored': 'hors fenêtre', 'interrupted': 'nouvelle suspension',
 }
+RECOVERY = {
+    'trading': 'reprise des échanges à confirmer', 'transfers': 'transferts à rétablir',
+    'watch': 'sous surveillance', 'unknown': 'contrôle incomplet',
+    'missing': 'comparaison indisponible', 'wide': 'écart ≥ 10 pb',
+    'waiting': 'en attente de deux relevés après reprise', 'first': 'premier relevé sous 10 pb · 1/2',
+    'confirmed': 'retour confirmé · 2/2 sous 10 pb',
+}
+
+
+def recovery(s):
+    """Snapshot only. Require new ordinary executions after the observed disruption."""
+    clocks = s['fragmentation']['clocks']
+    observed = [x for group in clocks.values() for x in group if x['basis'] == 'observed']
+    if not observed and not s['reopenings']:
+        return None
+    q = s['quality']
+    flags = {k for v in q['venues'].values() for k in v['flags']}
+    pending = {key for key, group in clocks.items()
+               if any(x['status'] in ('pending', 'censored') for x in group)}
+    if 'trading' in pending or flags & {'halted', 'restricted'}:
+        return 'trading'
+    if 'transfers' in pending or flags & {'transfers', 'deposit', 'withdrawal'}:
+        return 'transfers'
+    if not q['at'] or flags & {'unknown', 'incident'}:
+        return 'unknown'
+    if 'monitoring' in flags:
+        return 'watch'
+    if q['verdict'] != 'verified':
+        return 'missing'
+    # A price-only convergence during a wallet lock is never an all-clear.
+    since = max([x['start'] if x['venue'] == 'pair' else x['end'] for x in observed]
+                + [x['detected'] for x in s['reopenings']] + [0])
+    rows = s['verified'][:2]
+    current = rows[0]
+    if (flags or set(q['venues']) != {'Coinbase', 'Bitstamp'} or current['at'] != q['at']
+            or any(v['market'] != 'operational' or v['mode'] or v['evidence'] != 'matched'
+                   for v in q['venues'].values())):
+        return 'unknown'
+    for row in rows:
+        if (not 0 <= row['bps'] <= 10000 or not row['at']-300 <= row['first'] <= row['last'] <= row['at']
+                or row['last']-row['first'] > 60):
+            return 'unknown'
+    if current['first'] < since:
+        return 'waiting'
+    if current['bps'] >= 10:
+        return 'wide'
+    if ('convergence' in pending or any(x['status'] in ('pending', 'censored') for x in s['reopenings'])
+            or len(rows) < 2):
+        return 'first'
+    prev = rows[1]
+    return ('confirmed' if len(s['history']) >= 2 and all(
+                item['verdict'] == 'verified' and item['slot'] == row['slot'] and item['bps'] == row['bps']
+                for item, row in zip(s['history'], rows))
+            and prev['first'] >= since and prev['bps'] < 10
+            and prev['last'] < current['first'] and current['slot'] == prev['slot']+1
+            and 0 < current['at']-prev['at'] <= 390 else 'first')
 
 
 def utc(value):
@@ -104,11 +162,21 @@ def summary(data):
         q = s['quality']
         lines.append(f"{NAMES[s['key']]} | bruts {s['count']:d} | validés {s['verified_count']:d}/{s['checked']:d}"
                      f" | {LABELS[q['verdict']]} | écarts sous restriction {s['fragmentation']['count']:d}")
-        lines.extend(fragmentation(s['fragmentation']))
+        state = recovery(s)
+        if state:
+            lines.append(f"  Suivi de l’incident · {RECOVERY[state]}")
+            pair = next((x for x in s['history'] if x['verdict'] in ('verified', 'price_only', 'fragmented')), None)
+            if pair:
+                lines.append(f"  Dernière comparaison · {utc(pair['at'])} · {pair['bps']:.5f} pb · {LABELS[pair['verdict']]}")
+            else:
+                lines.append('  Aucune comparaison confirmée dans les relevés récents')
         for name, info in q['venues'].items():
-            age = 'transaction non vérifiée' if info['last'] is None else f"{q['at']-info['last']:d} s"
+            evidence = LABELS[info['evidence']]
+            if info['last'] is not None:
+                evidence += f" · âge au contrôle {q['at']-info['last']:d} s"
             tags = [info['market'], info['mode'], *info['flags']]
-            lines.append('  '+' · '.join([LABELS[name], *(LABELS[k] for k in dict.fromkeys(tags) if k), age]))
+            lines.append('  '+' · '.join([LABELS[name], *(LABELS[k] for k in dict.fromkeys(tags) if k), evidence]))
+        lines.extend(fragmentation(s['fragmentation']))
         for r in s['rejections']:
             lines.append(f"  Exclusion · {LABELS[r['venue']]} · {LABELS[r['reason']]} ×{r['count']:d} · {utc(r['at'])}")
         for e in s['reopenings'][:2]:
@@ -123,5 +191,5 @@ if __name__ == '__main__':
         if len(raw) > 300000:
             raise ValueError
         print(summary(json.loads(raw)))
-    except (ValueError, KeyError, TypeError, RecursionError, OverflowError, OSError):
+    except (ValueError, KeyError, TypeError, RecursionError, OverflowError, OSError, AttributeError, IndexError):
         raise SystemExit('Rapport Slinky v5 absent ou invalide.') from None

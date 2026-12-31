@@ -10,7 +10,7 @@ function report(at){
   const summary={episodes:0,pending:0,censored:0,missing_gap:0,missing_price:0,
     usd:{n:0,median:null},vs_btc:{n:0,median:null},change_bps:{n:0,median:null}};
   const horizon={all:summary,qualified:summary};
-  const row={verdict:'verified',at,first:at-3,last:at-1,low:'Bitstamp',high:'Coinbase',bps:20,streak:2,baseline:12,
+  const row={verdict:'verified',slot:288,at,first:at-3,last:at-1,low:'Bitstamp',high:'Coinbase',bps:20,streak:2,baseline:12,
     percentile:100,relative:1.2,z:1.1,unusual:1,qualified:1};
   const series=['bitcoin','ethereum','solana','chainlink','bittensor','dex:ethereum','dex:chainlink'].map(key=>{
     const history=key==='ethereum'?[row]:[];
@@ -22,6 +22,21 @@ function report(at){
       transitions:[],reopenings:[],rejections:[],incidents:[],quality,results:{1:horizon,6:horizon,24:horizon}};
   });
   return {version:5,start:at-86400,end:at-86400+604800,at,finished:false,slots:289,expected:289,series};
+}
+
+function restored(at){
+  const data=report(at),s=data.series[1],f=s.fragmentation;
+  f.clocks.transfers=[{venue:'Bitstamp',basis:'observed',status:'measured',start:at-2100,end:at-900,seconds:1200}];
+  for(const [kind,offset] of [['restore',900],['lock',2100]]){
+    const pending={status:'pending'},group={n:0,ranked:0,unusual:0,median:null,pending:1,missing:0,censored:0};
+    f.timeline.push({kind,at:at-offset,venue:'Bitstamp',base:at-offset+10,1:pending,6:pending,24:pending});
+    f.impact[kind]={1:group,6:group,24:group};
+  }
+  const row=s.verified[0];
+  Object.assign(row,{bps:4,unusual:0,qualified:0,streak:0});
+  s.verified.push({...row,slot:287,at:at-300,first:at-303,last:at-301,bps:9});
+  s.verified_count=s.count=s.checked=2;
+  return data;
 }
 
 async function main(){
@@ -158,6 +173,53 @@ async function main(){
     assert.match(await card.innerText(),/Bitstamp · En attente/);
     assert.equal(await coin.locator('.private-split').count(),0);
     assert.equal(await ring.count(),0);
+    assert.equal(await coin.locator('.private-recovery').count(),0);
+    assert.match(await reportView.locator('.private-stage').innerText(),/Reprise à confirmer/);
+
+    const signal=coin.locator('.private-recovery');
+    const stage=async(data,key)=>{
+      await load(data);
+      await reportView.locator('.private-checks[data-stage="'+key+'"]').waitFor();
+      assert.equal(await signal.getAttribute('data-stage'),key);
+    };
+    const missing=restored(now),missingQuality=missing.series[1].quality;
+    missingQuality.verdict='missing';
+    for(const v of Object.values(missingQuality.venues))Object.assign(v,{last:null,matched:null,evidence:'not_checked'});
+    await stage(missing,'missing');
+    assert.match(await reportView.innerText(),/Contrôle non lancé, aucune paire Slinky comparable/);
+    assert.match(await coin.getAttribute('aria-description'),/Prix à vérifier/);
+    assert.equal(await signal.locator('b').innerText(),'?');
+    for(const [mutate,key] of [
+      [x=>x.verified[1].slot--,'first'],[x=>x.verified[0].bps=10,'wide'],
+      [x=>x.verified[1].bps=10,'first'],[x=>Object.assign(x.verified[1],{at:now-391,first:now-394,last:now-392}),'first'],
+      [x=>Object.assign(x.fragmentation.clocks.transfers[0],{end:now,seconds:2100}),'waiting'],
+      [x=>Object.assign(x.fragmentation.clocks.transfers[0],{end:null,seconds:null,status:'pending'}),'transfers']
+    ]){
+      const trial=restored(now);mutate(trial.series[1]);await stage(trial,key);
+    }
+    await stage(restored(now),'confirmed');
+    assert.match(await reportView.innerText(),/Retour confirmé/);
+    assert.match(await reportView.innerText(),/2\/2/);
+    assert.ok(await reportView.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({width:1280,height:840});
+    await coin.focus();await page.keyboard.press('Enter');
+    await page.locator('#privateAsset .private-checks[data-stage="confirmed"]').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('[data-lang="en"]').click();
+    await page.locator('.private-recovery span',{hasText:'Recovery confirmed'}).waitFor({state:'attached'});
+    await page.locator('#bubbleView').evaluate(view=>view.dataset.mode='replay');
+    await signal.waitFor({state:'detached'});
+    await page.locator('#bubbleView').evaluate(view=>view.dataset.mode='market');
+    await signal.waitFor({state:'attached'});
+    await page.locator('#privateStudy').click();
+    assert.match(await reportView.innerText(),/Post-recovery prices/);
+    await reportView.getByRole('button',{name:'Clear',exact:true}).click();
+    await signal.waitFor({state:'detached'});
+    assert.equal(await coin.getAttribute('aria-description'),null);
+    await load(restored(now-301));
+    await reportView.locator('.private-checks').waitFor();
+    assert.equal(await signal.count(),0);
     for(const mutate of [f=>f.timeline[0].kind='__proto__',f=>f.timeline[1][1].at=now-3800,
         f=>f.timeline[1][1].n=12,f=>f.impact.resume[1].unusual++,f=>f.timeline[0].high='<script>',
         f=>f.summary.high_counts.Bitstamp++,f=>f.clocks.trading[0].seconds++,

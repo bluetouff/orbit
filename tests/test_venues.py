@@ -261,7 +261,8 @@ class ReviewTests(unittest.TestCase):
         text = slinky_report.summary(r)
         self.assertIn('prix absent des transactions ×1', text)
         self.assertIn('sans relevé', text)
-        self.assertIn('transaction non vérifiée', text)
+        self.assertNotIn('transaction non vérifiée', text)
+        self.assertIn('contrôle non lancé, aucune paire Slinky comparable', text)
         self.assertNotIn('None', text)
         r['series'][4]['rejections'][0]['reason'] = 'untrusted'
         with self.assertRaises(KeyError):
@@ -329,6 +330,47 @@ class ReviewTests(unittest.TestCase):
         d['/api/v2/currencies/'][0]['withdrawal'] = 'Disabled'
         d['/products'][0]['trading_disabled'] = halted
         return self.put(slot, d, price=price)
+
+    def test_return_needs_new_ordinary_pairs_after_transfer_restoration(self):
+        state = slinky_report.recovery
+        self.assertIsNone(state(self.put(0, price='100.03')))
+        self.restricted(1)
+        self.restricted(2, '100.05')
+        self.assertEqual(state(self.restricted(3, '100.02')), 'transfers')
+        # The trades in the check that detects restoration predate it.
+        self.assertEqual(state(self.put(4, price='100.01')), 'waiting')
+        self.assertEqual(state(self.put(5, with_sample=False)), 'missing')
+        text = slinky_report.summary(json.loads((self.root/'report.json').read_text()))
+        self.assertIn('Dernière comparaison · '+slinky_report.utc(NOW+1200), text)
+        self.assertEqual(state(self.put(6, price='100.10')), 'wide')
+        self.assertEqual(state(self.put(7, price='100.09')), 'first')
+        self.assertEqual(state(self.put(9, price='100.01')), 'first')
+        self.assertEqual(state(self.put(10, price='100.02')), 'confirmed')
+        self.assertEqual(state(self.put(11, with_sample=False)), 'missing')
+        self.assertEqual(state(self.restricted(12, halted=True)), 'trading')
+        self.assertEqual(self.db.execute('SELECT count(*) FROM gaps').fetchone()[0], 10)
+
+    def test_return_is_not_a_second_convergence_clock(self):
+        self.restricted(0)
+        self.put(1, with_sample=False)
+        s = self.put(2, price='100.03')
+        self.assertEqual(slinky_report.recovery(s), 'first')
+        s = self.put(3, price='100.05')
+        self.assertEqual(s['fragmentation']['clocks']['convergence'][0]['end'], NOW+900)
+        self.assertEqual(slinky_report.recovery(s), 'confirmed')
+        s['verified'][1].update(at=NOW+509, first=NOW+506, last=NOW+508)
+        self.assertEqual(slinky_report.recovery(s), 'first')
+
+    def test_report_distinguishes_trade_evidence(self):
+        for i, (trades, expected) in enumerate(((None, 'flux indisponible'), ([], 'aucune transaction'),
+                                                 ([{}], 'réponse invalide'), (feed()['Coinbase'], 'prix hors fenêtre'))):
+            data = feed(NOW+i*300)
+            data['Coinbase'] = trades
+            self.put(i, data)
+            text = slinky_report.summary(json.loads((self.root/'report.json').read_text()))
+            line = next(line for line in text.split('TAO | bruts')[1].splitlines() if line.startswith('  Coinbase ·'))
+            self.assertIn(expected, line)
+            self.assertNotIn('contrôle non lancé', line)
 
     def test_prices_converge_during_transfer_lock_without_polluting_baseline(self):
         self.restricted(0, halted=True)
